@@ -1,0 +1,44 @@
+name: koga-viewer
+arch: amd64
+platform: linux
+version: "${VERSION}"
+version_schema: semver
+release: "1"
+section: graphics
+priority: optional
+maintainer: "tienv2i <tienv2i@gmail.com>"
+description: |
+  Koga Viewer — Fast GPU-accelerated image viewer built with Rust, iced, and wgpu.
+homepage: "https://github.com/tienv2i/koga-viewer"
+license: "MIT OR Apache-2.0"
+
+contents:
+  - src: "bin-stage/koga-viewer"
+    dst: /usr/bin/koga-viewer
+    file_info:
+      mode: 0755
+  - src: packaging/desktop/koga-viewer.desktop
+    dst: /usr/share/applications/koga-viewer.desktop
+  - src: assets/icons/koga-viewer.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/koga-viewer.svg
+  - src: assets/icons/koga-viewer.png
+    dst: /usr/share/icons/hicolor/128x128/apps/koga-viewer.png
+  - src: README.md
+    dst: /usr/share/doc/koga-viewer/README.md
+
+overrides:
+  deb:
+    depends:
+      - "libdav1d7 | libdav1d6"
+      - "libxkbcommon0"
+      - "libwayland-client0"
+  rpm:
+    depends:
+      - "libdav1d"
+      - "libxkbcommon"
+      - "wayland-libs-client"
+  archlinux:
+    depends:
+      - "dav1d"
+      - "libxkbcommon"
+      - "wayland"

@@ -1,0 +1,47 @@
+//! Shared image decoding, streaming overview, EXIF, MIME sniffing, thumbnail worker, and encoding (`L1`, zero GUI).
+//!
+//! Used by both `L2` domain engines (`engine-viewer`, future `engine-editor`) and `L5` GUI tile/thumbnail caches.
+
+pub mod bg_remove;
+pub mod decode;
+pub mod edit;
+pub mod encode;
+pub mod exif;
+pub mod gemini_dewatermark;
+pub mod icns;
+pub mod mime;
+pub mod stream;
+pub mod thumbnail;
+pub mod watermark_remove;
+
+pub use bg_remove::{
+    BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, RembgExecutable, RembgModel, is_rembg_cli_available,
+    probe_rembg_cli, remove_background_and_encode, remove_background_rgba, resolve_rembg_command,
+};
+pub use decode::{
+    DecodeBudget, DecodedImageData, EDGE_NAV_ZONE_WIDTH, MipLevel, PaddedTileRgba, TILE_CONTENT_PX, TILE_GUARD_PX,
+    TILE_SIZE_PX, build_mip_pyramid, choose_lod, compute_edge_nav_overlap, decode_dynamic_image_from_path,
+    decode_file_with_budget, decode_png_rgba8, downsample_2x_region, downsample_2x_rgba8, extract_padded_tile_rgba8,
+    probe_image_dimensions,
+};
+pub use edit::{
+    Anchor9, EditCropRect, PadFill, PadMargins, QuickEditPipeline, ResampleFilter, ResizeFitMode,
+    apply_quick_edit_and_encode, apply_quick_edit_rgba, clamp_crop_rect, compute_fit_pad_rect,
+    compute_output_dimensions, rotated_dimensions,
+};
+pub use encode::{
+    EXPORT_FORMATS, encode_png_grayscale8, encode_png_rgba16, encode_rgba_image, rotate_and_encode_rgba,
+    rotate_rgba_quadrant, save_rgba8_png,
+};
+pub use gemini_dewatermark::{
+    GeminiCorner, GeminiRemoveMode, GeminiWatermarkParams, compute_gemini_roi, remove_gemini_watermark_and_encode,
+    remove_gemini_watermark_rgba,
+};
+pub use icns::decode_icns_from_bytes;
+pub use mime::{SUPPORTED_IMAGE_MIME_TYPES, detect_mime_type, mime_from_extension};
+pub use stream::{OverviewAccumulator, stream_file_overview};
+pub use thumbnail::{LoadedThumbnail, ThumbEvent, ThumbnailCoordinator, decode_thumbnail_rgba8};
+pub use watermark_remove::{
+    WatermarkMethod, WatermarkRegion, WatermarkRemoveParams, WatermarkShape, remove_watermarks_and_encode,
+    remove_watermarks_rgba,
+};

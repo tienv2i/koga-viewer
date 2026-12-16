@@ -1,0 +1,53 @@
+//! Headless image viewer state, commands, export/print, and trash handlers (`L2`, zero GUI).
+
+pub mod bg_remove;
+mod controls;
+mod export;
+pub mod gemini;
+mod handlers;
+pub mod i18n;
+pub mod quick_edit;
+mod state;
+mod trash;
+pub mod watermark;
+
+use koga_viewer_engine_core::registry::Install;
+
+pub use bg_remove::{BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, RembgModelKind, bg_remove_table};
+pub use controls::install_viewer_controls;
+pub use export::{compute_startup_window_size, resolve_startup_path};
+pub use gemini::{GeminiCornerKind, GeminiModeKind, GeminiWatermarkState, gemini_table};
+pub use handlers::{enable_async_decode, enable_async_decode_with, viewer_table};
+pub use koga_viewer_codecs::{
+    Anchor9, BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, DecodeBudget, DecodedImageData,
+    EDGE_NAV_ZONE_WIDTH, EditCropRect, GeminiCorner, GeminiRemoveMode, GeminiWatermarkParams, MipLevel, PadFill,
+    PadMargins, PaddedTileRgba, QuickEditPipeline, RembgModel, ResampleFilter, ResizeFitMode,
+    SUPPORTED_IMAGE_MIME_TYPES, TILE_CONTENT_PX, TILE_GUARD_PX, TILE_SIZE_PX, WatermarkMethod, WatermarkRegion,
+    WatermarkRemoveParams, WatermarkShape, apply_quick_edit_and_encode, apply_quick_edit_rgba, build_mip_pyramid,
+    choose_lod, clamp_crop_rect, compute_edge_nav_overlap, compute_fit_pad_rect, compute_gemini_roi,
+    compute_output_dimensions, decode_file_with_budget, detect_mime_type, extract_padded_tile_rgba8,
+    is_rembg_cli_available, mime_from_extension, probe_rembg_cli, remove_background_and_encode, remove_background_rgba,
+    remove_gemini_watermark_and_encode, remove_gemini_watermark_rgba, remove_watermarks_and_encode,
+    remove_watermarks_rgba, resolve_rembg_command, rotated_dimensions,
+};
+pub use quick_edit::{
+    CropSpec, EditAnchor9, EditFitMode, EditResampleFilter, QuickEditState, QuickEditTab, quick_edit_table,
+};
+pub use state::{AsyncDecodeHook, ExtraToolKind, LoadStatus, LoadedImage, PlaylistEntry, ViewerState};
+pub use watermark::{WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind, WatermarkState, watermark_table};
+
+/// Registers the `ViewerState` slot, undoable tool slots, viewer commands, controls, and i18n entries.
+pub fn register(install: &mut Install) {
+    install.add_slot::<ViewerState>();
+    install.add_slot::<AsyncDecodeHook>();
+    install.add_undoable_slot::<QuickEditState>();
+    install.add_undoable_slot::<GeminiWatermarkState>();
+    install.add_undoable_slot::<BgRemoveState>();
+    install.add_undoable_slot::<WatermarkState>();
+    install.add_table(viewer_table());
+    install.add_table(quick_edit_table());
+    install.add_table(gemini_table());
+    install.add_table(bg_remove_table());
+    install.add_table(watermark_table());
+    install.add_init(install_viewer_controls);
+}

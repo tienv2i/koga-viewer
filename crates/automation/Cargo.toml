@@ -1,0 +1,15 @@
+[package]
+name = "koga-viewer-automation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+koga-viewer-engine = { workspace = true }

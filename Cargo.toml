@@ -1,0 +1,66 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/*",
+    "apps/*",
+    "xtask",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "tiff", "ico", "avif-native"] }
+png = "0.18"
+tiff = "0.11"
+iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "thread-pool", "x11", "wayland", "image-without-codecs", "advanced", "canvas"] }
+rfd = "0.18"
+arboard = { version = "3", features = ["image-data", "wayland-data-control"] }
+
+# Internal workspace crates
+koga-viewer-codecs = { path = "crates/codecs" }
+koga-viewer-engine-core = { path = "crates/engine-core" }
+koga-viewer-engine-ui = { path = "crates/engine-ui" }
+koga-viewer-engine-viewer = { path = "crates/engine-viewer" }
+koga-viewer-engine = { path = "crates/engine" }
+koga-viewer-automation = { path = "crates/automation" }
+koga-viewer-system-dialog = { path = "crates/system-dialog" }
+koga-viewer-ui-kit = { path = "crates/ui-kit" }
+koga-viewer-ui-iced-kit = { path = "crates/ui-iced-kit" }
+koga-viewer-ui-iced = { path = "crates/ui-iced" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unimplemented = "deny"
+todo = "deny"
+unreachable = "deny"
+dbg_macro = "warn"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package.koga-viewer-codecs]
+opt-level = 2
+
+[profile.dev.package.koga-viewer-engine-viewer]
+opt-level = 2

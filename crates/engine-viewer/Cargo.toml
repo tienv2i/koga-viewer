@@ -1,0 +1,19 @@
+[package]
+name = "koga-viewer-engine-viewer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+koga-viewer-codecs = { workspace = true }
+koga-viewer-engine-core = { workspace = true }
+koga-viewer-engine-ui = { workspace = true }
+
+[dev-dependencies]
+image = { workspace = true }
