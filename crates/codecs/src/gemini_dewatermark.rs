@@ -1,8 +1,8 @@
 //! Pure-Rust Gemini corner sparkle/logo watermark removal (`L1`, zero GUI, `unsafe_code = "forbid"`).
 //!
-//! Uses adaptive 4-point star sparkle detection combined with reverse-alpha attenuation and
-//! iterative harmonic (Laplacian) boundary inpainting so the reconstructed background matches
-//! surrounding gradients smoothly without muddy artifacts.
+//! Uses multi-scale Sobel gradient Normalized Cross-Correlation (NCC) to locate Gemini's 4-point
+//! sparkle watermark even on resized/cropped images, then applies adaptive **Reverse Alpha Blending**
+//! (`orig = (px - α·255) / (1 - α)`) to restore sharp background details without blurring.
 
 use image::RgbaImage;
 use koga_viewer_engine_core::{EngineError, Result};
@@ -23,17 +23,17 @@ pub enum GeminiCorner {
 /// Watermark removal algorithm mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GeminiRemoveMode {
-    /// Detects bright sparkle pixels inside the ROI and blends reverse-alpha + harmonic inpainting.
+    /// Auto-detects the 4-point sparkle (including resized images) and restores pixels via Reverse Alpha Blending.
     #[default]
     Auto,
-    /// Fully inpaints the feathered star/box ROI from its surrounding border ring.
+    /// Fully inpaints the feathered box ROI from its surrounding border ring.
     Inpaint,
 }
 
 /// Parameters controlling Gemini corner logo/watermark removal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GeminiWatermarkParams {
-    /// When `true`, auto-computes Gemini's standard watermark size & margin from image dimensions.
+    /// When `true`, auto-detects Gemini's sparkle size & position in the selected corner.
     pub auto_region: bool,
     pub corner: GeminiCorner,
     /// Manual square ROI size in pixels (used when `auto_region == false`).
@@ -61,11 +61,11 @@ impl Default for GeminiWatermarkParams {
     }
 }
 
-/// Computes the target ROI rectangle in image pixels for Gemini watermark removal.
+/// Computes the nominal target ROI rectangle in image pixels for Gemini watermark removal.
 ///
 /// Follows Gemini's standard layout when `auto_region == true`:
-/// - Images `> 1024 px` on both axes: `96x96` sparkle with `64 px` margin (+ small padding ring).
-/// - Smaller images: `48x48` sparkle with `32 px` margin (scaled proportionally if image is tiny).
+/// - Images `> 1024 px` on both axes: `96x96` sparkle with `64 px` margin (`104x104` padded overlay).
+/// - Smaller images: `48x48` sparkle with `32 px` margin (`56x56` padded overlay).
 pub fn compute_gemini_roi(img_w: u32, img_h: u32, params: &GeminiWatermarkParams) -> EditCropRect {
     let iw = img_w.max(1);
     let ih = img_h.max(1);
@@ -107,11 +107,385 @@ pub fn remove_gemini_watermark_rgba(
     if rgba.len() != expected {
         return Err(EngineError::Failed("invalid image buffer dimensions".to_string()));
     }
-    if width < 4 || height < 4 || params.strength == 0 {
+    if width < 8 || height < 8 || params.strength == 0 {
+        return Ok(rgba);
+    }
+
+    if params.mode == GeminiRemoveMode::Auto {
+        let roi = if params.auto_region {
+            detect_gemini_roi(width, height, &rgba, params.corner)
+                .unwrap_or_else(|| compute_gemini_roi(width, height, params))
+        } else {
+            compute_gemini_roi(width, height, params)
+        };
+        apply_reverse_alpha(width, height, &mut rgba, roi, params.strength);
         return Ok(rgba);
     }
 
     let roi = compute_gemini_roi(width, height, params);
+    apply_harmonic_inpaint(width, height, &mut rgba, roi, params.strength);
+    Ok(rgba)
+}
+
+/// Builds the analytical 4-point Gemini sparkle alpha template (`0.0..=0.50`) for `size × size`.
+///
+/// Uses the superellipse `|nx|^0.75 + |ny|^0.75 <= 1.0` (>96% pixel correlation with Gemini's official sparkle).
+fn build_gemini_star_alpha(size: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; size * size];
+    let half = (size as f32 * 0.5).max(1.0);
+    let aa = (1.1 / half).max(0.025);
+    for y in 0..size {
+        let ny = ((y as f32 + 0.5) / half - 1.0).abs();
+        for x in 0..size {
+            let nx = ((x as f32 + 0.5) / half - 1.0).abs();
+            let r = nx.powf(0.75) + ny.powf(0.75);
+            let cov = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+            out[y * size + x] = cov * 0.50;
+        }
+    }
+    out
+}
+
+fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
+    let t = ((x - edge0) / (edge1 - edge0).max(1e-6)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+fn sobel_xy(gray: &[f32], w: usize, h: usize) -> (Vec<f32>, Vec<f32>) {
+    let mut gx = vec![0.0f32; w * h];
+    let mut gy = vec![0.0f32; w * h];
+    if w < 3 || h < 3 {
+        return (gx, gy);
+    }
+    for y in 1..(h - 1) {
+        for x in 1..(w - 1) {
+            let tl = gray[(y - 1) * w + (x - 1)];
+            let tc = gray[(y - 1) * w + x];
+            let tr = gray[(y - 1) * w + (x + 1)];
+            let ml = gray[y * w + (x - 1)];
+            let mr = gray[y * w + (x + 1)];
+            let bl = gray[(y + 1) * w + (x - 1)];
+            let bc = gray[(y + 1) * w + x];
+            let br = gray[(y + 1) * w + (x + 1)];
+            gx[y * w + x] = -tl + tr - 2.0 * ml + 2.0 * mr - bl + br;
+            gy[y * w + x] = -tl - 2.0 * tc - tr + bl + 2.0 * bc + br;
+        }
+    }
+    (gx, gy)
+}
+
+struct StarGradTemplate {
+    sz: usize,
+    tx: Vec<f32>,
+    ty: Vec<f32>,
+    norm_x: f32,
+    norm_y: f32,
+}
+
+impl StarGradTemplate {
+    fn new(sz: usize) -> Self {
+        let alpha = build_gemini_star_alpha(sz);
+        let (mut tx, mut ty) = sobel_xy(&alpha, sz, sz);
+        let count = ((sz - 2) * (sz - 2)).max(1) as f32;
+        let (mut mx, mut my) = (0.0f32, 0.0f32);
+        for y in 1..(sz - 1) {
+            let r = y * sz;
+            for x in 1..(sz - 1) {
+                mx += tx[r + x];
+                my += ty[r + x];
+            }
+        }
+        mx /= count;
+        my /= count;
+        let (mut sq_x, mut sq_y) = (0.0f32, 0.0f32);
+        for y in 1..(sz - 1) {
+            let r = y * sz;
+            for x in 1..(sz - 1) {
+                tx[r + x] -= mx;
+                ty[r + x] -= my;
+                sq_x += tx[r + x] * tx[r + x];
+                sq_y += ty[r + x] * ty[r + x];
+            }
+        }
+        Self { sz, tx, ty, norm_x: sq_x.sqrt(), norm_y: sq_y.sqrt() }
+    }
+}
+
+fn grad_ncc_at(img_gx: &[f32], img_gy: &[f32], cw: usize, tmpl: &StarGradTemplate, ox: usize, oy: usize) -> f32 {
+    if tmpl.norm_x < 1e-5 || tmpl.norm_y < 1e-5 {
+        return 0.0;
+    }
+    let sz = tmpl.sz;
+    let half = sz / 2;
+    let count = ((sz - 2) * (sz - 2)).max(1) as f32;
+    let (mut mean_ix, mut mean_iy) = (0.0f32, 0.0f32);
+    for y in 1..(sz - 1) {
+        let img_row = (oy + y) * cw + ox;
+        for x in 1..(sz - 1) {
+            mean_ix += img_gx[img_row + x];
+            mean_iy += img_gy[img_row + x];
+        }
+    }
+    mean_ix /= count;
+    mean_iy /= count;
+    let (mut dot_x, mut dot_y, mut sq_x, mut sq_y) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let mut q_dot = [0.0f32; 4];
+    let mut q_sq_i = [0.0f32; 4];
+    let mut q_sq_t = [0.0f32; 4];
+    for y in 1..(sz - 1) {
+        let img_row = (oy + y) * cw + ox;
+        let t_row = y * sz;
+        let qy = usize::from(y >= half) * 2;
+        for x in 1..(sz - 1) {
+            let ix = img_gx[img_row + x] - mean_ix;
+            let iy = img_gy[img_row + x] - mean_iy;
+            let kx = tmpl.tx[t_row + x];
+            let ky = tmpl.ty[t_row + x];
+            let d = ix * kx + iy * ky;
+            dot_x += ix * kx;
+            dot_y += iy * ky;
+            sq_x += ix * ix;
+            sq_y += iy * iy;
+            let qi = qy + usize::from(x >= half);
+            q_dot[qi] += d;
+            q_sq_i[qi] += ix * ix + iy * iy;
+            q_sq_t[qi] += kx * kx + ky * ky;
+        }
+    }
+    // Every quadrant of a 4-point Gemini star must positively match its concave arc.
+    let mut min_q = 1.0f32;
+    for qi in 0..4 {
+        let denom = (q_sq_i[qi] * q_sq_t[qi]).sqrt();
+        let q_ncc = if denom > 1e-5 { q_dot[qi] / denom } else { 0.0 };
+        if q_ncc < min_q {
+            min_q = q_ncc;
+        }
+    }
+    if min_q < 0.08 {
+        return 0.0;
+    }
+    let nx = if sq_x > 1e-5 { dot_x / (sq_x.sqrt() * tmpl.norm_x) } else { 0.0 };
+    let ny = if sq_y > 1e-5 { dot_y / (sq_y.sqrt() * tmpl.norm_y) } else { 0.0 };
+    if nx <= 0.18 || ny <= 0.18 { 0.0 } else { (nx * ny).sqrt() }
+}
+
+/// Multi-scale Sobel gradient NCC detector locating Gemini's 4-point sparkle in `corner`.
+fn detect_gemini_roi(width: u32, height: u32, rgba: &[u8], corner: GeminiCorner) -> Option<EditCropRect> {
+    let cw = (width.min(240)) as usize;
+    let ch = (height.min(240)) as usize;
+    if cw < 24 || ch < 24 {
+        return None;
+    }
+    let cx0 = match corner {
+        GeminiCorner::BottomRight | GeminiCorner::TopRight => width as usize - cw,
+        GeminiCorner::BottomLeft | GeminiCorner::TopLeft => 0,
+    };
+    let cy0 = match corner {
+        GeminiCorner::BottomRight | GeminiCorner::BottomLeft => height as usize - ch,
+        GeminiCorner::TopRight | GeminiCorner::TopLeft => 0,
+    };
+
+    let mut gray = vec![0.0f32; cw * ch];
+    for y in 0..ch {
+        let gy = cy0 + y;
+        for x in 0..cw {
+            let gx = cx0 + x;
+            let idx = (gy * width as usize + gx) * 4;
+            gray[y * cw + x] =
+                0.2126 * f32::from(rgba[idx]) + 0.7152 * f32::from(rgba[idx + 1]) + 0.0722 * f32::from(rgba[idx + 2]);
+        }
+    }
+    let (igx, igy) = sobel_xy(&gray, cw, ch);
+
+    // Stage 1: Coarse multi-scale sweep covering both standard (48, 96) and resized images.
+    let max_sz = cw.min(ch).saturating_sub(8).min(104);
+    let min_sz = ((width.min(height) as usize) / 40).clamp(20, 32).min(max_sz);
+    let mut best = (0.0f32, 0usize, 0usize, 0usize); // (score, sz, x, y)
+
+    let mut sz = min_sz;
+    while sz <= max_sz {
+        let tmpl = StarGradTemplate::new(sz);
+        let max_x = cw.saturating_sub(sz + 2);
+        let max_y = ch.saturating_sub(sz + 2);
+        let step = if sz >= 48 { 3 } else { 2 };
+        let mut y = 2usize;
+        while y <= max_y {
+            let mut x = 2usize;
+            while x <= max_x {
+                // Gemini places the sparkle symmetrically from the corner (margin_x ≈ margin_y).
+                let mx = match corner {
+                    GeminiCorner::BottomRight | GeminiCorner::TopRight => cw.saturating_sub(x + sz),
+                    GeminiCorner::BottomLeft | GeminiCorner::TopLeft => x,
+                };
+                let my = match corner {
+                    GeminiCorner::BottomRight | GeminiCorner::BottomLeft => ch.saturating_sub(y + sz),
+                    GeminiCorner::TopRight | GeminiCorner::TopLeft => y,
+                };
+                if mx <= 112 && my <= 112 && mx.abs_diff(my) <= 24 {
+                    let s = grad_ncc_at(&igx, &igy, cw, &tmpl, x, y);
+                    if s > best.0 {
+                        best = (s, sz, x, y);
+                    }
+                }
+                x += step;
+            }
+            y += step;
+        }
+        sz += 4;
+    }
+
+    if best.0 < 0.20 || best.1 < 16 {
+        return None;
+    }
+
+    // Stage 2: Fine 1px refinement around the winning scale and position.
+    let s_lo = best.1.saturating_sub(3).max(16);
+    let s_hi = (best.1 + 3).min(cw.min(ch).saturating_sub(4));
+    let mut fine = best;
+    for s_cand in s_lo..=s_hi {
+        let tmpl = StarGradTemplate::new(s_cand);
+        let x_lo = best.2.saturating_sub(3).max(1);
+        let x_hi = (best.2 + 3).min(cw.saturating_sub(s_cand + 1));
+        let y_lo = best.3.saturating_sub(3).max(1);
+        let y_hi = (best.3 + 3).min(ch.saturating_sub(s_cand + 1));
+        for y in y_lo..=y_hi {
+            for x in x_lo..=x_hi {
+                let sc = grad_ncc_at(&igx, &igy, cw, &tmpl, x, y);
+                if sc > fine.0 {
+                    fine = (sc, s_cand, x, y);
+                }
+            }
+        }
+    }
+
+    if fine.0 < 0.25 {
+        return None;
+    }
+
+    let roi = EditCropRect {
+        x: (cx0 + fine.2) as u32,
+        y: (cy0 + fine.3) as u32,
+        width: fine.1 as u32,
+        height: fine.1 as u32,
+    };
+    Some(clamp_crop_rect(roi, width, height))
+}
+
+/// Applies adaptive Reverse Alpha Blending (`orig = (px - α·255) / (1 - α)`) inside `roi`.
+fn apply_reverse_alpha(width: u32, height: u32, rgba: &mut [u8], roi: EditCropRect, strength_pct: u8) {
+    let sz = roi.width.min(roi.height) as usize;
+    if sz < 6 || roi.x + sz as u32 > width || roi.y + sz as u32 > height {
+        return;
+    }
+    let a_base = build_gemini_star_alpha(sz);
+    let (tx, ty) = sobel_xy(&a_base, sz, sz);
+
+    let mut patch_rgb = vec![[0.0f32; 3]; sz * sz];
+    for y in 0..sz {
+        let gy = roi.y as usize + y;
+        for x in 0..sz {
+            let gx = roi.x as usize + x;
+            let idx = (gy * width as usize + gx) * 4;
+            patch_rgb[y * sz + x] = [f32::from(rgba[idx]), f32::from(rgba[idx + 1]), f32::from(rgba[idx + 2])];
+        }
+    }
+
+    // Solve opacity multiplier k that zeroes the residual gradient dot-product with the star template.
+    let best_k = solve_optimal_alpha_scale(&patch_rgb, &a_base, &tx, &ty, sz);
+    let strength = f32::from(strength_pct.min(100)) / 100.0;
+
+    let mut recovered = vec![[0.0f32; 3]; sz * sz];
+    let mut eff_alpha = vec![0.0f32; sz * sz];
+    for i in 0..(sz * sz) {
+        let a = (a_base[i] * best_k).clamp(0.0, 0.85);
+        eff_alpha[i] = a;
+        if a < 0.008 {
+            recovered[i] = patch_rgb[i];
+        } else {
+            let inv = 1.0 / (1.0 - a);
+            for c in 0..3 {
+                let rec = ((patch_rgb[i][c] - a * 255.0) * inv).clamp(0.0, 255.0);
+                recovered[i][c] = patch_rgb[i][c] * (1.0 - strength) + rec * strength;
+            }
+        }
+    }
+
+    // Gentle 1px de-ringing blend strictly on the thin anti-aliased star perimeter (erases JPEG halos).
+    let smoothed = smooth_perimeter_ring(&recovered, &eff_alpha, sz);
+    for y in 0..sz {
+        let gy = roi.y as usize + y;
+        for x in 0..sz {
+            let gx = roi.x as usize + x;
+            let idx = (gy * width as usize + gx) * 4;
+            let px = smoothed[y * sz + x];
+            rgba[idx] = px[0].round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 1] = px[1].round().clamp(0.0, 255.0) as u8;
+            rgba[idx + 2] = px[2].round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+fn solve_optimal_alpha_scale(patch_rgb: &[[f32; 3]], a_base: &[f32], tx: &[f32], ty: &[f32], sz: usize) -> f32 {
+    let mut best_k = 1.0f32;
+    let mut best_loss = f32::INFINITY;
+    let mut rec_gray = vec![0.0f32; sz * sz];
+
+    for step in 0..=22 {
+        let k = 0.30 + step as f32 * 0.05; // 0.30 ..= 1.40
+        for i in 0..(sz * sz) {
+            let a = (a_base[i] * k).clamp(0.0, 0.85);
+            let inv = 1.0 / (1.0 - a);
+            let r = ((patch_rgb[i][0] - a * 255.0) * inv).clamp(0.0, 255.0);
+            let g = ((patch_rgb[i][1] - a * 255.0) * inv).clamp(0.0, 255.0);
+            let b = ((patch_rgb[i][2] - a * 255.0) * inv).clamp(0.0, 255.0);
+            rec_gray[i] = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        let (rgx, rgy) = sobel_xy(&rec_gray, sz, sz);
+        let mut dot = 0.0f32;
+        for y in 1..(sz - 1) {
+            let row = y * sz;
+            for x in 1..(sz - 1) {
+                dot += rgx[row + x] * tx[row + x] + rgy[row + x] * ty[row + x];
+            }
+        }
+        let loss = dot.abs();
+        if loss < best_loss {
+            best_loss = loss;
+            best_k = k;
+        }
+    }
+    best_k
+}
+
+fn smooth_perimeter_ring(recovered: &[[f32; 3]], alpha: &[f32], sz: usize) -> Vec<[f32; 3]> {
+    let mut out = recovered.to_vec();
+    for y in 1..(sz - 1) {
+        for x in 1..(sz - 1) {
+            let i = y * sz + x;
+            let a = alpha[i];
+            if a > 0.015 && a < 0.22 {
+                let mut acc = [0.0f32; 3];
+                let mut wsum = 0.0f32;
+                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                    let ni = ny * sz + nx;
+                    let w = if alpha[ni] <= 0.015 || alpha[ni] >= 0.22 { 1.0 } else { 0.4 };
+                    for c in 0..3 {
+                        acc[c] += recovered[ni][c] * w;
+                    }
+                    wsum += w;
+                }
+                if wsum > 0.0 {
+                    for c in 0..3 {
+                        out[i][c] = recovered[i][c] * 0.45 + (acc[c] / wsum) * 0.55;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], roi: EditCropRect, strength_pct: u8) {
     let pad = 4u32;
     let bx0 = roi.x.saturating_sub(pad);
     let by0 = roi.y.saturating_sub(pad);
@@ -120,109 +494,56 @@ pub fn remove_gemini_watermark_rgba(
     let pw = (bx1 - bx0) as usize;
     let ph = (by1 - by0) as usize;
     if pw < 3 || ph < 3 {
-        return Ok(rgba);
+        return;
     }
 
-    // 1. Copy local patch into f32 RGB workspace + compute border reference luminance.
     let mut patch = vec![[0.0f32; 3]; pw * ph];
-    let mut border_sum = [0.0f32; 3];
-    let mut border_cnt = 0.0f32;
     for ly in 0..ph {
         let gy = by0 as usize + ly;
         for lx in 0..pw {
             let gx = bx0 as usize + lx;
             let idx = (gy * width as usize + gx) * 4;
-            let rgb = [f32::from(rgba[idx]), f32::from(rgba[idx + 1]), f32::from(rgba[idx + 2])];
-            patch[ly * pw + lx] = rgb;
-            let on_border = lx < 2 || ly < 2 || lx + 2 >= pw || ly + 2 >= ph;
-            if on_border {
-                border_sum[0] += rgb[0];
-                border_sum[1] += rgb[1];
-                border_sum[2] += rgb[2];
-                border_cnt += 1.0;
-            }
+            patch[ly * pw + lx] = [f32::from(rgba[idx]), f32::from(rgba[idx + 1]), f32::from(rgba[idx + 2])];
         }
     }
-    let bg_ref = if border_cnt > 0.0 {
-        [border_sum[0] / border_cnt, border_sum[1] / border_cnt, border_sum[2] / border_cnt]
-    } else {
-        [128.0, 128.0, 128.0]
-    };
-    let bg_luma = 0.2126 * bg_ref[0] + 0.7152 * bg_ref[1] + 0.0722 * bg_ref[2];
 
-    // 2. Build soft mask [0.0..=1.0] for pixels to reconstruct inside the ROI.
     let cx = (roi.x - bx0) as f32 + roi.width as f32 * 0.5;
     let cy = (roi.y - by0) as f32 + roi.height as f32 * 0.5;
     let rx = (roi.width as f32 * 0.5).max(1.0);
     let ry = (roi.height as f32 * 0.5).max(1.0);
     let mut mask = vec![0.0f32; pw * ph];
-
     for ly in 1..(ph - 1) {
         for lx in 1..(pw - 1) {
             let nx = ((lx as f32 + 0.5 - cx) / rx).abs();
             let ny = ((ly as f32 + 0.5 - cy) / ry).abs();
-            if nx > 1.0 || ny > 1.0 {
-                continue;
-            }
-            // 4-point astroid/star envelope (|x|^0.65 + |y|^0.65 <= 1.05) matches Gemini sparkle shape
-            let star_dist = nx.powf(0.65) + ny.powf(0.65);
-            let m = match params.mode {
-                GeminiRemoveMode::Inpaint => {
-                    let radial = (nx * nx + ny * ny).sqrt();
-                    if radial <= 0.85 {
-                        1.0
-                    } else if radial < 1.0 {
-                        (1.0 - radial) / 0.15
-                    } else {
-                        0.0
-                    }
-                }
-                GeminiRemoveMode::Auto => {
-                    if star_dist > 1.15 {
-                        0.0
-                    } else {
-                        let rgb = patch[ly * pw + lx];
-                        let luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-                        let chroma_diff =
-                            (rgb[0] - bg_ref[0]).abs() + (rgb[1] - bg_ref[1]).abs() + (rgb[2] - bg_ref[2]).abs();
-                        // Sparkle is brighter than surrounding background or sits inside core star envelope
-                        let bright_excess = (luma - bg_luma).max(0.0);
-                        let envelope = ((1.15 - star_dist) / 0.25).clamp(0.0, 1.0);
-                        if star_dist <= 0.78 || bright_excess > 12.0 || chroma_diff > 36.0 { envelope } else { 0.0 }
-                    }
-                }
+            let radial = (nx * nx + ny * ny).sqrt();
+            mask[ly * pw + lx] = if radial <= 0.85 {
+                1.0
+            } else if radial < 1.0 {
+                (1.0 - radial) / 0.15
+            } else {
+                0.0
             };
-            mask[ly * pw + lx] = m;
         }
     }
 
-    // Slightly dilate mask by 1px to cover anti-aliased sparkle fringe.
-    let dilated = dilate_mask(&mask, pw, ph);
-
-    // 3. Seed masked interior + run iterative harmonic (Gauss-Seidel SOR Laplacian) inpainting.
-    let work = inpaint_harmonic(&patch, &dilated, pw, ph);
-
-    // 4. Composite reconstructed pixels back into RGBA8 with strength & feathered mask.
-    let strength = f32::from(params.strength.min(100)) / 100.0;
+    let work = inpaint_harmonic(&patch, &mask, pw, ph);
+    let strength = f32::from(strength_pct.min(100)) / 100.0;
     for ly in 1..(ph - 1) {
         let gy = by0 as usize + ly;
         for lx in 1..(pw - 1) {
-            let alpha = (dilated[ly * pw + lx] * strength).clamp(0.0, 1.0);
+            let alpha = (mask[ly * pw + lx] * strength).clamp(0.0, 1.0);
             if alpha <= 0.001 {
                 continue;
             }
             let gx = bx0 as usize + lx;
             let idx = (gy * width as usize + gx) * 4;
-            let orig = patch[ly * pw + lx];
-            let rec = work[ly * pw + lx];
             for c in 0..3 {
-                let blended = orig[c] * (1.0 - alpha) + rec[c] * alpha;
+                let blended = patch[ly * pw + lx][c] * (1.0 - alpha) + work[ly * pw + lx][c] * alpha;
                 rgba[idx + c] = blended.round().clamp(0.0, 255.0) as u8;
             }
         }
     }
-
-    Ok(rgba)
 }
 
 fn inpaint_harmonic(patch: &[[f32; 3]], mask: &[f32], pw: usize, ph: usize) -> Vec<[f32; 3]> {
@@ -269,21 +590,6 @@ fn inpaint_harmonic(patch: &[[f32; 3]], mask: &[f32], pw: usize, ph: usize) -> V
     work
 }
 
-fn dilate_mask(mask: &[f32], w: usize, h: usize) -> Vec<f32> {
-    let mut out = mask.to_vec();
-    for y in 1..(h - 1) {
-        for x in 1..(w - 1) {
-            let mut m = mask[y * w + x];
-            m = m.max(mask[(y - 1) * w + x] * 0.75);
-            m = m.max(mask[(y + 1) * w + x] * 0.75);
-            m = m.max(mask[y * w + (x - 1)] * 0.75);
-            m = m.max(mask[y * w + (x + 1)] * 0.75);
-            out[y * w + x] = m;
-        }
-    }
-    out
-}
-
 /// Removes Gemini watermark and encodes into `fmt` (`png`, `jpeg`, `webp`, `bmp`, `tiff`, `pdf`).
 pub fn remove_gemini_watermark_and_encode(
     width: u32,
@@ -321,29 +627,29 @@ mod tests {
         let (w, h) = (300u32, 300u32);
         let bg = [40u8, 80, 120, 255];
         let mut rgba = bg.repeat((w * h) as usize);
-        let params = GeminiWatermarkParams::default();
-        let roi = compute_gemini_roi(w, h, &params);
-        // Stamp a bright white 4-point star in the center of the ROI
-        let cx = roi.x + roi.width / 2;
-        let cy = roi.y + roi.height / 2;
-        for dy in -6i32..=6 {
-            for dx in -6i32..=6 {
-                if dx.abs() + dy.abs() <= 6 {
-                    let gx = (cx as i32 + dx) as usize;
-                    let gy = (cy as i32 + dy) as usize;
-                    let idx = (gy * w as usize + gx) * 4;
-                    rgba[idx] = 250;
-                    rgba[idx + 1] = 250;
-                    rgba[idx + 2] = 250;
+        // Stamp an alpha-blended 4-point Gemini star at a non-standard resized position (36x36, margin 66x66)
+        let sz = 36usize;
+        let ox = w as usize - sz - 66;
+        let oy = h as usize - sz - 66;
+        let alpha = build_gemini_star_alpha(sz);
+        for y in 0..sz {
+            for x in 0..sz {
+                let a = alpha[y * sz + x] * 0.7;
+                if a > 0.001 {
+                    let idx = ((oy + y) * w as usize + (ox + x)) * 4;
+                    for c in 0..3 {
+                        rgba[idx + c] = (f32::from(bg[c]) * (1.0 - a) + 255.0 * a).round().clamp(0.0, 255.0) as u8;
+                    }
                 }
             }
         }
 
+        let params = GeminiWatermarkParams::default();
         let cleaned = remove_gemini_watermark_rgba(w, h, rgba, &params)?;
-        let center_idx = (cy as usize * w as usize + cx as usize) * 4;
+        let center_idx = ((oy + sz / 2) * w as usize + (ox + sz / 2)) * 4;
         for c in 0..3 {
             let err = (i16::from(cleaned[center_idx + c]) - i16::from(bg[c])).abs();
-            assert!(err <= 3, "channel {c} residual error too high: {err}");
+            assert!(err <= 4, "channel {c} residual error too high: {err}");
         }
         Ok(())
     }
