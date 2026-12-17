@@ -54,14 +54,18 @@ pub enum WatermarkMethodKind {
     SmartInpaint,
     AutoDetect,
     ClonePatch,
+    AiInpaint,
 }
 
 impl WatermarkMethodKind {
+    pub const ALL: &'static [Self] = &[Self::SmartInpaint, Self::AutoDetect, Self::ClonePatch, Self::AiInpaint];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::SmartInpaint => "smart_inpaint",
             Self::AutoDetect => "auto_detect",
             Self::ClonePatch => "clone_patch",
+            Self::AiInpaint => "ai_inpaint",
         }
     }
 
@@ -70,6 +74,7 @@ impl WatermarkMethodKind {
             "smart_inpaint" | "inpaint" => Some(Self::SmartInpaint),
             "auto_detect" | "auto" => Some(Self::AutoDetect),
             "clone_patch" | "clone" => Some(Self::ClonePatch),
+            "ai_inpaint" | "ai" | "lama" => Some(Self::AiInpaint),
             _ => None,
         }
     }
@@ -79,6 +84,16 @@ impl WatermarkMethodKind {
             Self::SmartInpaint => WatermarkMethod::SmartInpaint,
             Self::AutoDetect => WatermarkMethod::AutoDetect,
             Self::ClonePatch => WatermarkMethod::ClonePatch,
+            Self::AiInpaint => WatermarkMethod::AiInpaint,
+        }
+    }
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::SmartInpaint => "viewer.wm.method.inpaint",
+            Self::AutoDetect => "viewer.wm.method.auto",
+            Self::ClonePatch => "viewer.wm.method.clone",
+            Self::AiInpaint => "viewer.wm.method.ai",
         }
     }
 }

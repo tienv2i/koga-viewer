@@ -253,6 +253,8 @@ pub const VIEWER_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("viewer.wm.method.inpaint", "Smart Inpaint", "Phục hồi thông minh"),
     ("viewer.wm.method.auto", "Auto Detect", "Tự nhận nét"),
     ("viewer.wm.method.clone", "Clone Patch", "Sao chép vùng kề"),
+    ("viewer.wm.method.ai", "AI Inpaint (LaMa)", "AI Inpaint (LaMa)"),
+    ("viewer.wm.lama_title", "LaMa ONNX", "LaMa ONNX"),
     ("viewer.wm.strength", "Strength", "Cường độ"),
     ("viewer.wm.feather", "Feather", "Làm mềm biên"),
     ("viewer.wm.sensitivity", "Sensitivity", "Độ nhạy"),

@@ -23,7 +23,7 @@ use koga_viewer_codecs::ThumbnailCoordinator;
 use koga_viewer_engine::{
     AppSettings, BgEngineKind, BgPreviewMode, CommandInvocation, CommandSource, ExtraToolKind, LoadStatus,
     QuickEditPipeline, Session, StartupWindowFit, TILE_CONTENT_PX, apply_quick_edit_rgba, choose_lod,
-    compute_startup_window_size, download_onnx_model, enable_async_decode, remove_background_rgba,
+    compute_startup_window_size, download_lama_model, download_onnx_model, enable_async_decode, remove_background_rgba,
     remove_gemini_watermark_rgba, remove_watermarks_rgba, resolve_startup_path,
 };
 use koga_viewer_system_dialog::{
@@ -45,7 +45,9 @@ use serde_json::json;
 
 use crate::ai_tools_controller::{AiSaveTarget, AiToolAction, AiToolsController};
 use crate::quick_edit_controller::{QuickEditAction, QuickEditController};
-use crate::snapshot::{BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot};
+use crate::snapshot::{
+    BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot, WatermarkMsg,
+};
 
 const MAX_ICED_CACHED_TILES: usize = 64;
 
@@ -674,6 +676,12 @@ impl GuiApp {
                 self.ai_tools.sync_into_snapshot(&mut self.snapshot);
                 Task::perform(async move { download_onnx_model(model).map(|_| ()).map_err(|e| e.to_string()) }, |res| {
                     UiMessage::BgRemove(BgRemoveMsg::ModelDownloadFinished(res))
+                })
+            }
+            AiToolAction::DownloadLamaModel => {
+                self.ai_tools.sync_into_snapshot(&mut self.snapshot);
+                Task::perform(async move { download_lama_model().map(|_| ()).map_err(|e| e.to_string()) }, |res| {
+                    UiMessage::Watermark(WatermarkMsg::LamaDownloadFinished(res))
                 })
             }
         }

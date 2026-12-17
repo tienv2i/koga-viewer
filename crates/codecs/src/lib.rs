@@ -13,6 +13,7 @@ pub mod icns;
 pub mod mime;
 pub mod stream;
 pub mod thumbnail;
+pub mod watermark_onnx;
 pub mod watermark_remove;
 
 pub use bg_onnx::{
@@ -46,6 +47,10 @@ pub use icns::decode_icns_from_bytes;
 pub use mime::{SUPPORTED_IMAGE_MIME_TYPES, detect_mime_type, mime_from_extension};
 pub use stream::{OverviewAccumulator, stream_file_overview};
 pub use thumbnail::{LoadedThumbnail, ThumbEvent, ThumbnailCoordinator, decode_thumbnail_rgba8};
+pub use watermark_onnx::{
+    LAMA_APPROX_SIZE_MB, LAMA_MODEL_FILE, delete_lama_model, download_lama_model, is_lama_model_downloaded,
+    lama_model_path,
+};
 pub use watermark_remove::{
     WatermarkMethod, WatermarkRegion, WatermarkRemoveParams, WatermarkShape, remove_watermarks_and_encode,
     remove_watermarks_rgba,

@@ -7,8 +7,9 @@ use iced::Point;
 use iced::widget::image::Handle;
 use koga_viewer_engine::{
     BgEngineKind, BgRemoveParams, BgRemoveState, CommandInvocation, ExtraToolKind, RembgModel, ViewerState,
-    WatermarkRegion, WatermarkRegionSpec, WatermarkRemoveParams, WatermarkState, delete_onnx_model,
-    is_onnx_model_downloaded, onnx_models_display_dir, remove_background_rgba, remove_watermarks_rgba,
+    WatermarkMethodKind, WatermarkRegion, WatermarkRegionSpec, WatermarkRemoveParams, WatermarkState,
+    delete_lama_model, delete_onnx_model, is_lama_model_downloaded, is_onnx_model_downloaded, onnx_models_display_dir,
+    remove_background_rgba, remove_watermarks_rgba,
 };
 use koga_viewer_ui_iced_kit::quick_edit_kit::ColorPickerEvent;
 use koga_viewer_ui_kit::{
@@ -35,6 +36,7 @@ pub enum AiToolAction {
     Dispatch(String, CommandInvocation),
     OpenSaveCopyDialog { suggested_path: String, format: String, target: AiSaveTarget },
     DownloadOnnxModel(RembgModel),
+    DownloadLamaModel,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -48,6 +50,9 @@ pub struct AiToolsController {
     pub model_downloading: bool,
     pub models_dir: String,
     pub bg_error: Option<String>,
+    pub lama_downloaded: bool,
+    pub lama_downloading: bool,
+    pub wm_error: Option<String>,
     pub compare_original: bool,
     pub pending_save_target: Option<AiSaveTarget>,
     // Background Remover drafts
@@ -85,6 +90,9 @@ impl Default for AiToolsController {
             model_downloading: false,
             models_dir: onnx_models_display_dir(),
             bg_error: None,
+            lama_downloaded: is_lama_model_downloaded(),
+            lama_downloading: false,
+            wm_error: None,
             compare_original: false,
             pending_save_target: None,
             bg_draft_tolerance: 28,
@@ -144,6 +152,7 @@ impl AiToolsController {
             }
             if gen_changed || wm_changed {
                 self.last_wm_synced = snap.watermark.clone();
+                self.lama_downloaded = is_lama_model_downloaded();
                 self.wm_draft_regions = snap.watermark.regions.clone();
                 self.wm_draft_strength = snap.watermark.strength;
                 self.wm_draft_feather = snap.watermark.feather_px;
@@ -166,6 +175,9 @@ impl AiToolsController {
         snap.bg_model_downloading = self.model_downloading;
         snap.bg_models_dir = self.models_dir.clone();
         snap.bg_error = self.bg_error.clone();
+        snap.wm_lama_downloaded = self.lama_downloaded;
+        snap.wm_lama_downloading = self.lama_downloading;
+        snap.wm_error = self.wm_error.clone();
         snap.bg_draft_tolerance = self.bg_draft_tolerance;
         snap.bg_draft_feather = self.bg_draft_feather;
         snap.bg_draft_edge_shift = self.bg_draft_edge_shift;
@@ -243,6 +255,12 @@ impl AiToolsController {
         if !wm.enabled || self.wm_draft_regions.is_empty() {
             self.wm_key = None;
             self.wm_preview = None;
+            self.wm_error = None;
+            return;
+        }
+        if wm.method == WatermarkMethodKind::AiInpaint && !self.lama_downloaded {
+            self.wm_key = None;
+            self.wm_preview = None;
             return;
         }
         let mut live = wm.to_params();
@@ -266,10 +284,17 @@ impl AiToolsController {
             r.width = ((f64::from(r.width) * sx).round() as u32).max(2);
             r.height = ((f64::from(r.height) * sy).round() as u32).max(2);
         }
-        if let Ok(out) = remove_watermarks_rgba(ov_w, ov_h, img.rgba8.as_ref().clone(), &ov_params) {
-            self.wm_preview = Some(Handle::from_rgba(ov_w, ov_h, out));
-            self.wm_key = Some(key);
+        match remove_watermarks_rgba(ov_w, ov_h, img.rgba8.as_ref().clone(), &ov_params) {
+            Ok(out) => {
+                self.wm_preview = Some(Handle::from_rgba(ov_w, ov_h, out));
+                self.wm_error = None;
+            }
+            Err(err) => {
+                self.wm_preview = None;
+                self.wm_error = Some(err.to_string());
+            }
         }
+        self.wm_key = Some(key);
     }
 
     fn active_wm_screen_rect(
@@ -490,6 +515,20 @@ impl AiToolsController {
     }
 
     pub fn handle_wm_message(&mut self, msg: WatermarkMsg, snap: &UiSnapshot) -> AiToolAction {
+        if let WatermarkMsg::LamaDownloadFinished(res) = msg {
+            self.lama_downloading = false;
+            self.lama_downloaded = is_lama_model_downloaded();
+            match res {
+                Ok(()) => {
+                    self.wm_error = None;
+                    self.wm_key = None;
+                }
+                Err(err) => {
+                    self.wm_error = Some(err);
+                }
+            }
+            return AiToolAction::None;
+        }
         let Some(img) = &snap.viewer.image else {
             return AiToolAction::None;
         };
@@ -541,10 +580,36 @@ impl AiToolsController {
                     AiToolAction::None
                 }
             }
-            WatermarkMsg::SetMethod(m) => AiToolAction::Dispatch(
-                "wm.method".to_string(),
-                CommandInvocation::new("viewer.watermark.setParams", json!({ "method": m.as_str() })),
-            ),
+            WatermarkMsg::SetMethod(m) => {
+                self.lama_downloaded = is_lama_model_downloaded();
+                self.wm_error = None;
+                AiToolAction::Dispatch(
+                    "wm.method".to_string(),
+                    CommandInvocation::new("viewer.watermark.setParams", json!({ "method": m.as_str() })),
+                )
+            }
+            WatermarkMsg::DownloadLama => {
+                if self.lama_downloading {
+                    return AiToolAction::None;
+                }
+                self.lama_downloading = true;
+                self.wm_error = None;
+                AiToolAction::DownloadLamaModel
+            }
+            WatermarkMsg::LamaDownloadFinished(_) => AiToolAction::None,
+            WatermarkMsg::DeleteLama => {
+                if !self.lama_downloading {
+                    if let Err(err) = delete_lama_model() {
+                        self.wm_error = Some(err.to_string());
+                    } else {
+                        self.wm_error = None;
+                    }
+                    self.lama_downloaded = is_lama_model_downloaded();
+                    self.wm_key = None;
+                    self.wm_preview = None;
+                }
+                AiToolAction::None
+            }
             WatermarkMsg::StrengthChanged(v) => {
                 self.wm_draft_strength = v;
                 AiToolAction::None

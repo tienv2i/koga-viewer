@@ -5,8 +5,8 @@ use std::fmt;
 use iced::widget::{column, pick_list, row, space, text};
 use iced::{Alignment, Element, Length};
 use koga_viewer_engine::{
-    BgEngineKind, BgOutputKind, BgPreviewKind, ButtonVariant, IconId, RembgModelKind, WatermarkMethodKind,
-    WatermarkShapeKind,
+    BgEngineKind, BgOutputKind, BgPreviewKind, ButtonVariant, IconId, LAMA_APPROX_SIZE_MB, RembgModelKind,
+    WatermarkMethodKind, WatermarkShapeKind,
 };
 use koga_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toggle_control, toolbar_icon_button};
 use koga_viewer_ui_iced_kit::quick_edit_kit::{
@@ -23,6 +23,18 @@ struct RembgModelChoice {
 }
 
 impl fmt::Display for RembgModelChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct WatermarkMethodChoice {
+    method: WatermarkMethodKind,
+    label: String,
+}
+
+impl fmt::Display for WatermarkMethodChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.label)
     }
@@ -577,28 +589,27 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
 
     let mut col = column![action_strip, divider(tokens), enable_row, regions_section].spacing(8).width(Length::Fill);
 
-    // Method: Smart Inpaint | Auto Detect | Clone Patch
-    let inp_lbl = snap.ui.tr("viewer.wm.method.inpaint");
-    let auto_lbl = snap.ui.tr("viewer.wm.method.auto");
-    let clone_lbl = snap.ui.tr("viewer.wm.method.clone");
-    let m_opts = vec![inp_lbl.clone(), auto_lbl.clone(), clone_lbl.clone()];
-    let sel_m = match wm.method {
-        WatermarkMethodKind::SmartInpaint => inp_lbl.clone(),
-        WatermarkMethodKind::AutoDetect => auto_lbl.clone(),
-        WatermarkMethodKind::ClonePatch => clone_lbl,
+    // Method selector: Smart Inpaint | Auto Detect | Clone Patch | AI Inpaint (LaMa)
+    let method_opts: Vec<WatermarkMethodChoice> = WatermarkMethodKind::ALL
+        .iter()
+        .map(|&m| WatermarkMethodChoice { method: m, label: snap.ui.tr(m.label_key()) })
+        .collect();
+    let sel_method = method_opts.iter().find(|c| c.method == wm.method).cloned();
+    let method_picker: Element<'a, UiMessage> = if enabled && !snap.wm_lama_downloading {
+        pick_list(method_opts, sel_method, |c| UiMessage::Watermark(WatermarkMsg::SetMethod(c.method)))
+            .width(Length::Fill)
+            .text_size(tokens.raw.font_size_sm)
+            .padding([5, 8])
+            .style(move |_, st| tokens.pick_list_style(st))
+            .menu_style(move |_| tokens.pick_menu_style())
+            .into()
+    } else {
+        text(sel_method.map_or_else(String::new, |c| c.label))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None)
+            .into()
     };
-    let im = inp_lbl;
-    let am = auto_lbl;
-    let method_seg = segmented_group(tokens, &m_opts, &sel_m, enabled, move |picked| {
-        let m = if picked == im {
-            WatermarkMethodKind::SmartInpaint
-        } else if picked == am {
-            WatermarkMethodKind::AutoDetect
-        } else {
-            WatermarkMethodKind::ClonePatch
-        };
-        UiMessage::Watermark(WatermarkMsg::SetMethod(m))
-    });
 
     let mut method_group = column![
         column![
@@ -606,11 +617,82 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
                 .size(tokens.raw.font_size_sm)
                 .color(tokens.text_muted)
                 .wrapping(text::Wrapping::None),
-            method_seg,
+            method_picker,
         ]
         .spacing(4)
         .width(Length::Fill),
-        labeled_slider_row(
+    ]
+    .spacing(8)
+    .width(Length::Fill);
+
+    if wm.method == WatermarkMethodKind::AiInpaint {
+        let lama_header = row![
+            text(snap.ui.tr("viewer.wm.lama_title"))
+                .size(tokens.raw.font_size_sm)
+                .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None),
+            space::horizontal(),
+            text(format!("{LAMA_APPROX_SIZE_MB} MB"))
+                .size(tokens.raw.font_size_sm)
+                .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None),
+        ]
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+        let status_text = if snap.wm_lama_downloading {
+            snap.ui.tr("viewer.bg.model_downloading").replace("{model}", "LaMa")
+        } else if snap.wm_lama_downloaded {
+            snap.ui.tr("viewer.bg.model_ready")
+        } else {
+            snap.ui.tr("viewer.bg.model_missing")
+        };
+        let status_color =
+            if snap.wm_lama_downloading || snap.wm_lama_downloaded { tokens.accent } else { tokens.text_muted };
+        let mut status_row = row![
+            text(status_text).size(tokens.raw.font_size_sm).color(status_color).wrapping(text::Wrapping::None),
+            space::horizontal(),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+        if snap.wm_lama_downloaded && !snap.wm_lama_downloading {
+            status_row = status_row.push(toolbar_icon_button(
+                tokens,
+                IconId::Trash,
+                Some(snap.ui.tr("viewer.bg.model_delete")),
+                false,
+                enabled,
+                UiMessage::Watermark(WatermarkMsg::DeleteLama),
+            ));
+        }
+        let mut lama_card = column![
+            lama_header,
+            status_row,
+            text(snap.bg_models_dir.as_str())
+                .size(tokens.raw.font_size_sm)
+                .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(6)
+        .width(Length::Fill);
+        if !snap.wm_lama_downloaded {
+            let dl_label = snap.ui.tr("viewer.bg.model_download").replace("{size}", &LAMA_APPROX_SIZE_MB.to_string());
+            lama_card = lama_card.push(standard_action_button(
+                tokens,
+                dl_label,
+                ButtonVariant::Secondary,
+                enabled && !snap.wm_lama_downloading,
+                UiMessage::Watermark(WatermarkMsg::DownloadLama),
+            ));
+        }
+        if let Some(err) = &snap.wm_error {
+            lama_card = lama_card.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
+        }
+        method_group = method_group.push(themed_panel(tokens, lama_card));
+    }
+
+    method_group = method_group
+        .push(labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.wm.strength"),
             format!("{}%", snap.wm_draft_strength),
@@ -620,8 +702,8 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             enabled,
             |v| UiMessage::Watermark(WatermarkMsg::StrengthChanged(v.round().clamp(0.0, 100.0) as u8)),
             UiMessage::Watermark(WatermarkMsg::StrengthRelease),
-        ),
-        labeled_slider_row(
+        ))
+        .push(labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.wm.feather"),
             format!("{} px", snap.wm_draft_feather),
@@ -631,10 +713,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             enabled,
             |v| UiMessage::Watermark(WatermarkMsg::FeatherChanged(v.round().clamp(0.0, 24.0) as u8)),
             UiMessage::Watermark(WatermarkMsg::FeatherRelease),
-        ),
-    ]
-    .spacing(8)
-    .width(Length::Fill);
+        ));
 
     if wm.method == WatermarkMethodKind::AutoDetect {
         method_group = method_group.push(labeled_slider_row(
@@ -680,7 +759,8 @@ pub fn watermark_footer<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: 
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    let can_save = enabled && snap.watermark.enabled && n > 0;
+    let lama_ready = snap.watermark.method != WatermarkMethodKind::AiInpaint || snap.wm_lama_downloaded;
+    let can_save = enabled && snap.watermark.enabled && n > 0 && lama_ready;
     let buttons = row![
         standard_action_button(
             tokens,
