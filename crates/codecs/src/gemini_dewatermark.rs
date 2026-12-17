@@ -127,28 +127,43 @@ pub fn remove_gemini_watermark_rgba(
     Ok(rgba)
 }
 
-/// Builds the analytical 4-point Gemini sparkle alpha template (`0.0..=0.50`) for `size × size`.
-///
-/// Uses the superellipse `|nx|^0.75 + |ny|^0.75 <= 1.0` (>96% pixel correlation with Gemini's official sparkle).
+/// Exact symmetric Q1 boundary profile `y(x)` for Google Gemini's 4-point sparkle (`x = (i + 0.5) / 48.0`).
+const GEMINI_Q1_PROFILE: [f32; 49] = [
+    1.0000, 0.9875, 0.9365, 0.8704, 0.8125, 0.7636, 0.7189, 0.6801, 0.6417, 0.6070, 0.5744, 0.5432, 0.5162, 0.4884,
+    0.4613, 0.4375, 0.4167, 0.3955, 0.3739, 0.3543, 0.3334, 0.3133, 0.2952, 0.2800, 0.2654, 0.2496, 0.2321, 0.2201,
+    0.2073, 0.1916, 0.1823, 0.1678, 0.1588, 0.1459, 0.1355, 0.1258, 0.1171, 0.1056, 0.1002, 0.0874, 0.0824, 0.0763,
+    0.0660, 0.0616, 0.0564, 0.0471, 0.0428, 0.0288, 0.0000,
+];
+
+fn sample_q1_profile(u: f32) -> f32 {
+    let t = (u.clamp(0.0, 1.0) * 48.0 - 0.5).clamp(0.0, 48.0);
+    let i0 = (t.floor() as usize).min(47);
+    let frac = t - i0 as f32;
+    GEMINI_Q1_PROFILE[i0] * (1.0 - frac) + GEMINI_Q1_PROFILE[i0 + 1] * frac
+}
+
+/// Builds the exact 4-point Gemini sparkle alpha template (`0.0..=0.505`) for any `size × size`.
 fn build_gemini_star_alpha(size: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; size * size];
     let half = (size as f32 * 0.5).max(1.0);
-    let aa = (1.1 / half).max(0.025);
     for y in 0..size {
         let ny = ((y as f32 + 0.5) / half - 1.0).abs();
+        let x_lim = sample_q1_profile(ny);
         for x in 0..size {
             let nx = ((x as f32 + 0.5) / half - 1.0).abs();
-            let r = nx.powf(0.75) + ny.powf(0.75);
-            let cov = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
-            out[y * size + x] = cov * 0.50;
+            let y_lim = sample_q1_profile(nx);
+            let dy = (y_lim - ny) * half;
+            let dx = (x_lim - nx) * half;
+            let signed_px = if dx > 0.0 && dy > 0.0 {
+                (dx * dy) / (dx * dx + dy * dy + 1e-6).sqrt()
+            } else {
+                -(dx.min(0.0).powi(2) + dy.min(0.0).powi(2)).sqrt()
+            };
+            let cov = (signed_px + 0.5).clamp(0.0, 1.0);
+            out[y * size + x] = cov * 0.505;
         }
     }
     out
-}
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0).max(1e-6)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
 }
 
 fn sobel_xy(gray: &[f32], w: usize, h: usize) -> (Vec<f32>, Vec<f32>) {
@@ -430,8 +445,8 @@ fn solve_optimal_alpha_scale(patch_rgb: &[[f32; 3]], a_base: &[f32], tx: &[f32],
     let mut best_loss = f32::INFINITY;
     let mut rec_gray = vec![0.0f32; sz * sz];
 
-    for step in 0..=22 {
-        let k = 0.30 + step as f32 * 0.05; // 0.30 ..= 1.40
+    for step in 0..=44 {
+        let k = 0.30 + step as f32 * 0.025; // 0.30 ..= 1.40
         for i in 0..(sz * sz) {
             let a = (a_base[i] * k).clamp(0.0, 0.85);
             let inv = 1.0 / (1.0 - a);
@@ -458,31 +473,51 @@ fn solve_optimal_alpha_scale(patch_rgb: &[[f32; 3]], a_base: &[f32], tx: &[f32],
 }
 
 fn smooth_perimeter_ring(recovered: &[[f32; 3]], alpha: &[f32], sz: usize) -> Vec<[f32; 3]> {
-    let mut out = recovered.to_vec();
-    for y in 1..(sz - 1) {
-        for x in 1..(sz - 1) {
-            let i = y * sz + x;
-            let a = alpha[i];
-            if a > 0.015 && a < 0.22 {
+    let mut cur = recovered.to_vec();
+    let is_seam = |idx: usize| alpha[idx] > 0.004 && alpha[idx] < 0.38;
+    for _ in 0..2 {
+        let mut next = cur.clone();
+        for y in 1..(sz - 1) {
+            for x in 1..(sz - 1) {
+                let i = y * sz + x;
+                let on_seam = is_seam(i)
+                    || (alpha[i] <= 0.004
+                        && (alpha[i - 1] > 0.08
+                            || alpha[i + 1] > 0.08
+                            || alpha[i - sz] > 0.08
+                            || alpha[i + sz] > 0.08));
+                if !on_seam {
+                    continue;
+                }
                 let mut acc = [0.0f32; 3];
                 let mut wsum = 0.0f32;
-                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
-                    let ni = ny * sz + nx;
-                    let w = if alpha[ni] <= 0.015 || alpha[ni] >= 0.22 { 1.0 } else { 0.4 };
-                    for c in 0..3 {
-                        acc[c] += recovered[ni][c] * w;
+                for dy in -1i32..=1 {
+                    for dx in -1i32..=1 {
+                        if dx == 0 && dy == 0 {
+                            continue;
+                        }
+                        let nx = (x as i32 + dx) as usize;
+                        let ny = (y as i32 + dy) as usize;
+                        let ni = ny * sz + nx;
+                        if !is_seam(ni) {
+                            let w = if dx == 0 || dy == 0 { 1.0 } else { 0.7 };
+                            for c in 0..3 {
+                                acc[c] += cur[ni][c] * w;
+                            }
+                            wsum += w;
+                        }
                     }
-                    wsum += w;
                 }
                 if wsum > 0.0 {
                     for c in 0..3 {
-                        out[i][c] = recovered[i][c] * 0.45 + (acc[c] / wsum) * 0.55;
+                        next[i][c] = cur[i][c] * 0.10 + (acc[c] / wsum) * 0.90;
                     }
                 }
             }
         }
+        cur = next;
     }
-    out
+    cur
 }
 
 fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], roi: EditCropRect, strength_pct: u8) {
