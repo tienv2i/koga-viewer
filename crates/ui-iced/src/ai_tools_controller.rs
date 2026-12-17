@@ -6,8 +6,9 @@ use std::path::Path;
 use iced::Point;
 use iced::widget::image::Handle;
 use koga_viewer_engine::{
-    BgRemoveParams, BgRemoveState, CommandInvocation, ExtraToolKind, ViewerState, WatermarkRegion, WatermarkRegionSpec,
-    WatermarkRemoveParams, WatermarkState, probe_rembg_cli, remove_background_rgba, remove_watermarks_rgba,
+    BgEngineKind, BgRemoveParams, BgRemoveState, CommandInvocation, ExtraToolKind, RembgModel, ViewerState,
+    WatermarkRegion, WatermarkRegionSpec, WatermarkRemoveParams, WatermarkState, delete_onnx_model,
+    is_onnx_model_downloaded, onnx_models_display_dir, remove_background_rgba, remove_watermarks_rgba,
 };
 use koga_viewer_ui_iced_kit::quick_edit_kit::ColorPickerEvent;
 use koga_viewer_ui_kit::{
@@ -33,6 +34,7 @@ pub enum AiToolAction {
     None,
     Dispatch(String, CommandInvocation),
     OpenSaveCopyDialog { suggested_path: String, format: String, target: AiSaveTarget },
+    DownloadOnnxModel(RembgModel),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,9 +44,9 @@ pub enum AiSaveTarget {
 }
 
 pub struct AiToolsController {
-    pub rembg_available: bool,
-    pub rembg_path: Option<String>,
-    pub bg_venv_text: String,
+    pub model_downloaded: bool,
+    pub model_downloading: bool,
+    pub models_dir: String,
     pub bg_error: Option<String>,
     pub compare_original: bool,
     pub pending_save_target: Option<AiSaveTarget>,
@@ -78,11 +80,10 @@ pub struct AiToolsController {
 
 impl Default for AiToolsController {
     fn default() -> Self {
-        let rembg_path = probe_rembg_cli(None);
         Self {
-            rembg_available: rembg_path.is_some(),
-            rembg_path,
-            bg_venv_text: String::new(),
+            model_downloaded: is_onnx_model_downloaded(RembgModel::default()),
+            model_downloading: false,
+            models_dir: onnx_models_display_dir(),
             bg_error: None,
             compare_original: false,
             pending_save_target: None,
@@ -131,10 +132,7 @@ impl AiToolsController {
             }
             if gen_changed || bg_changed {
                 self.last_bg_synced = snap.bg_remove.clone();
-                self.bg_venv_text = snap.bg_remove.rembg_venv.clone();
-                let venv_opt = (!self.bg_venv_text.trim().is_empty()).then_some(self.bg_venv_text.as_str());
-                self.rembg_path = probe_rembg_cli(venv_opt);
-                self.rembg_available = self.rembg_path.is_some();
+                self.model_downloaded = is_onnx_model_downloaded(snap.bg_remove.rembg_model.to_codec());
                 self.bg_draft_tolerance = snap.bg_remove.tolerance;
                 self.bg_draft_feather = snap.bg_remove.feather_px;
                 self.bg_draft_edge_shift = snap.bg_remove.edge_shift;
@@ -164,9 +162,9 @@ impl AiToolsController {
             self.wm_hover_handle = None;
         }
 
-        snap.bg_rembg_available = self.rembg_available;
-        snap.bg_rembg_path = self.rembg_path.clone();
-        snap.bg_venv_text = self.bg_venv_text.clone();
+        snap.bg_model_downloaded = self.model_downloaded;
+        snap.bg_model_downloading = self.model_downloading;
+        snap.bg_models_dir = self.models_dir.clone();
         snap.bg_error = self.bg_error.clone();
         snap.bg_draft_tolerance = self.bg_draft_tolerance;
         snap.bg_draft_feather = self.bg_draft_feather;
@@ -202,6 +200,11 @@ impl AiToolsController {
             self.bg_key = None;
             self.bg_preview = None;
             self.bg_error = None;
+            return;
+        }
+        if bg.engine == BgEngineKind::Onnx && !self.model_downloaded {
+            self.bg_key = None;
+            self.bg_preview = None;
             return;
         }
         let mut live = bg.to_params();
@@ -355,6 +358,20 @@ impl AiToolsController {
     }
 
     pub fn handle_bg_message(&mut self, msg: BgRemoveMsg, snap: &UiSnapshot) -> AiToolAction {
+        if let BgRemoveMsg::ModelDownloadFinished(res) = msg {
+            self.model_downloading = false;
+            self.model_downloaded = is_onnx_model_downloaded(snap.bg_remove.rembg_model.to_codec());
+            match res {
+                Ok(()) => {
+                    self.bg_error = None;
+                    self.bg_key = None;
+                }
+                Err(err) => {
+                    self.bg_error = Some(err);
+                }
+            }
+            return AiToolAction::None;
+        }
         let Some(img) = &snap.viewer.image else {
             return AiToolAction::None;
         };
@@ -380,24 +397,36 @@ impl AiToolsController {
                 "bg.engine".to_string(),
                 CommandInvocation::new("viewer.bg.setParams", json!({ "engine": e.as_str() })),
             ),
-            BgRemoveMsg::SetRembgModel(m) => AiToolAction::Dispatch(
-                "bg.model".to_string(),
-                CommandInvocation::new("viewer.bg.setParams", json!({ "rembg_model": m.as_str() })),
-            ),
-            BgRemoveMsg::VenvTextChanged(raw) => {
-                self.bg_venv_text = raw;
-                let venv_opt = (!self.bg_venv_text.trim().is_empty()).then_some(self.bg_venv_text.as_str());
-                self.rembg_path = probe_rembg_cli(venv_opt);
-                self.rembg_available = self.rembg_path.is_some();
-                AiToolAction::None
-            }
-            BgRemoveMsg::VenvSubmit => {
-                let venv = self.bg_venv_text.trim().to_string();
-                self.bg_key = None;
+            BgRemoveMsg::SetRembgModel(m) => {
+                self.model_downloaded = is_onnx_model_downloaded(m.to_codec());
+                self.bg_error = None;
                 AiToolAction::Dispatch(
-                    "bg.venv".to_string(),
-                    CommandInvocation::new("viewer.bg.setParams", json!({ "rembg_venv": venv })),
+                    "bg.model".to_string(),
+                    CommandInvocation::new("viewer.bg.setParams", json!({ "rembg_model": m.as_str() })),
                 )
+            }
+            BgRemoveMsg::DownloadModel => {
+                if self.model_downloading {
+                    return AiToolAction::None;
+                }
+                self.model_downloading = true;
+                self.bg_error = None;
+                AiToolAction::DownloadOnnxModel(snap.bg_remove.rembg_model.to_codec())
+            }
+            BgRemoveMsg::ModelDownloadFinished(_) => AiToolAction::None,
+            BgRemoveMsg::DeleteModel => {
+                if !self.model_downloading {
+                    let model = snap.bg_remove.rembg_model.to_codec();
+                    if let Err(err) = delete_onnx_model(model) {
+                        self.bg_error = Some(err.to_string());
+                    } else {
+                        self.bg_error = None;
+                    }
+                    self.model_downloaded = is_onnx_model_downloaded(model);
+                    self.bg_key = None;
+                    self.bg_preview = None;
+                }
+                AiToolAction::None
             }
             BgRemoveMsg::ToleranceChanged(v) => {
                 self.bg_draft_tolerance = v;

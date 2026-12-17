@@ -21,11 +21,14 @@ use iced::{
 use koga_viewer_automation::{LiveControlServer, SharedSession};
 use koga_viewer_codecs::ThumbnailCoordinator;
 use koga_viewer_engine::{
-    AppSettings, CommandInvocation, CommandSource, LoadStatus, Session, StartupWindowFit, TILE_CONTENT_PX, choose_lod,
-    compute_startup_window_size, enable_async_decode, resolve_startup_path,
+    AppSettings, BgEngineKind, BgPreviewMode, CommandInvocation, CommandSource, ExtraToolKind, LoadStatus,
+    QuickEditPipeline, Session, StartupWindowFit, TILE_CONTENT_PX, apply_quick_edit_rgba, choose_lod,
+    compute_startup_window_size, download_onnx_model, enable_async_decode, remove_background_rgba,
+    remove_gemini_watermark_rgba, remove_watermarks_rgba, resolve_startup_path,
 };
 use koga_viewer_system_dialog::{
-    SystemDialogKind, SystemDialogManager, SystemDialogSpec, run_open_file_async, run_save_file_async,
+    SystemClipboard, SystemDialogKind, SystemDialogManager, SystemDialogSpec, run_open_file_async, run_save_file_async,
+    sanitize_straight_rgba8,
 };
 use koga_viewer_ui_iced_kit::{
     ADWAITA_SANS_REGULAR, DebugScreenshotOutcome, KitEvent, NOTO_SERIF_REGULAR, WindowChromeConfig,
@@ -42,7 +45,7 @@ use serde_json::json;
 
 use crate::ai_tools_controller::{AiSaveTarget, AiToolAction, AiToolsController};
 use crate::quick_edit_controller::{QuickEditAction, QuickEditController};
-use crate::snapshot::{ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot};
+use crate::snapshot::{BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot};
 
 const MAX_ICED_CACHED_TILES: usize = 64;
 
@@ -156,6 +159,7 @@ struct GuiApp {
     ai_tools: AiToolsController,
     last_dialog_id: Option<u64>,
     system_dialogs: SystemDialogManager,
+    system_clipboard: SystemClipboard,
     pending_save_field: Option<(u64, String)>,
     context_menu: Option<Point>,
     app_menu_open: bool,
@@ -237,6 +241,7 @@ impl GuiApp {
             ai_tools: AiToolsController::default(),
             last_dialog_id,
             system_dialogs: SystemDialogManager::new(),
+            system_clipboard: SystemClipboard::new(),
             pending_save_field: None,
             context_menu: None,
             app_menu_open: false,
@@ -614,6 +619,8 @@ impl GuiApp {
                     && let Some(img) = &self.snapshot.viewer.image
                 {
                     tasks.push(clipboard::write(img.path.to_string_lossy().into_owned()));
+                } else if command_id == "viewer.copyImage" {
+                    self.copy_active_image_to_clipboard();
                 }
                 tasks.push(self.dispatch_gui(
                     "win:1".to_string(),
@@ -663,7 +670,76 @@ impl GuiApp {
                 }
                 Task::none()
             }
+            AiToolAction::DownloadOnnxModel(model) => {
+                self.ai_tools.sync_into_snapshot(&mut self.snapshot);
+                Task::perform(async move { download_onnx_model(model).map(|_| ()).map_err(|e| e.to_string()) }, |res| {
+                    UiMessage::BgRemove(BgRemoveMsg::ModelDownloadFinished(res))
+                })
+            }
         }
+    }
+
+    fn copy_active_image_to_clipboard(&self) {
+        let Some(img) = &self.snapshot.viewer.image else {
+            return;
+        };
+        let (w, h, rgba_arc) = if let Some(lvl0) = img.pyramid.as_ref().and_then(|pyr| pyr.first()) {
+            (lvl0.width, lvl0.height, Arc::clone(&lvl0.rgba8))
+        } else {
+            (img.overview_width, img.overview_height, Arc::clone(&img.rgba8))
+        };
+        if w == 0 || h == 0 {
+            return;
+        }
+        let clipboard = self.system_clipboard.clone();
+        let extra_open = self.snapshot.viewer.extra_tools_open && !self.snapshot.compare_original;
+        let extra_tool = self.snapshot.viewer.extra_tool;
+        let bg_state = self.snapshot.bg_remove.clone();
+        let bg_model_ready = self.snapshot.bg_model_downloaded;
+        let wm_state = self.snapshot.watermark.clone();
+        let gemini_state = self.snapshot.gemini.clone();
+        let quick_edit = self.snapshot.quick_edit.clone();
+        let rotation_turns = ((self.snapshot.viewer.rotation_deg.round() as i32).rem_euclid(360) / 90) as u8;
+
+        let _ = std::thread::Builder::new().name("koga-copy-image".to_string()).spawn(move || {
+            let (out_w, out_h, mut out_rgba) = if extra_open {
+                match extra_tool {
+                    ExtraToolKind::AiBackgroundRemover
+                        if bg_state.enabled && (bg_state.engine != BgEngineKind::Onnx || bg_model_ready) =>
+                    {
+                        let mut params = bg_state.to_params();
+                        params.preview_mode = BgPreviewMode::Composite;
+                        match remove_background_rgba(w, h, rgba_arc.as_ref().clone(), &params) {
+                            Ok(px) => (w, h, px),
+                            Err(_) => (w, h, rgba_arc.as_ref().clone()),
+                        }
+                    }
+                    ExtraToolKind::AiWatermarkRemover if wm_state.enabled && !wm_state.regions.is_empty() => {
+                        match remove_watermarks_rgba(w, h, rgba_arc.as_ref().clone(), &wm_state.to_params()) {
+                            Ok(px) => (w, h, px),
+                            Err(_) => (w, h, rgba_arc.as_ref().clone()),
+                        }
+                    }
+                    ExtraToolKind::GeminiLogoRemover if gemini_state.enabled => {
+                        match remove_gemini_watermark_rgba(w, h, rgba_arc.as_ref().clone(), &gemini_state.to_params()) {
+                            Ok(px) => (w, h, px),
+                            Err(_) => (w, h, rgba_arc.as_ref().clone()),
+                        }
+                    }
+                    ExtraToolKind::QuickEdit if quick_edit.is_dirty(w, h) => {
+                        match apply_quick_edit_rgba(w, h, rgba_arc.as_ref().clone(), &quick_edit.to_pipeline()) {
+                            Ok((ew, eh, px)) => (ew, eh, px),
+                            Err(_) => (w, h, rgba_arc.as_ref().clone()),
+                        }
+                    }
+                    _ => apply_view_rotation(w, h, &rgba_arc, rotation_turns),
+                }
+            } else {
+                apply_view_rotation(w, h, &rgba_arc, rotation_turns)
+            };
+            sanitize_straight_rgba8(&mut out_rgba);
+            clipboard.write_rgba8(out_w, out_h, Arc::new(out_rgba));
+        });
     }
 
     fn handle_canvas_drag_start(&mut self, locked: bool) -> Task<UiMessage> {
@@ -1234,6 +1310,8 @@ impl GuiApp {
                     && let Some(img) = &self.snapshot.viewer.image
                 {
                     tasks.push(clipboard::write(img.path.to_string_lossy().into_owned()));
+                } else if command_id == "viewer.copyImage" {
+                    self.copy_active_image_to_clipboard();
                 }
                 let cmd = CommandInvocation::new(command_id, json!({}));
                 tasks.push(self.dispatch_gui(format!("win:{window_id}"), control_id, cmd));
@@ -1557,6 +1635,15 @@ fn map_iced_key(key: &keyboard::Key) -> Option<ShortcutKey> {
         },
         _ => None,
     }
+}
+
+fn apply_view_rotation(w: u32, h: u32, rgba: &[u8], turns: u8) -> (u32, u32, Vec<u8>) {
+    let q = turns % 4;
+    if q == 0 {
+        return (w, h, rgba.to_vec());
+    }
+    let pipe = QuickEditPipeline { quarter_turns: q, ..Default::default() };
+    apply_quick_edit_rgba(w, h, rgba.to_vec(), &pipe).unwrap_or_else(|_| (w, h, rgba.to_vec()))
 }
 
 #[cfg(test)]

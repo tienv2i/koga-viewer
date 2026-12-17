@@ -2,6 +2,7 @@
 //!
 //! Used by both `L2` domain engines (`engine-viewer`, future `engine-editor`) and `L5` GUI tile/thumbnail caches.
 
+pub mod bg_onnx;
 pub mod bg_remove;
 pub mod decode;
 pub mod edit;
@@ -14,9 +15,13 @@ pub mod stream;
 pub mod thumbnail;
 pub mod watermark_remove;
 
+pub use bg_onnx::{
+    OnnxModelSpec, delete_onnx_model, download_onnx_model, is_onnx_model_downloaded, model_spec, onnx_model_path,
+    onnx_models_dir, onnx_models_display_dir,
+};
 pub use bg_remove::{
-    BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, RembgExecutable, RembgModel, is_rembg_cli_available,
-    probe_rembg_cli, remove_background_and_encode, remove_background_rgba, resolve_rembg_command,
+    BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, RembgModel, remove_background_and_encode,
+    remove_background_rgba,
 };
 pub use decode::{
     DecodeBudget, DecodedImageData, EDGE_NAV_ZONE_WIDTH, MipLevel, PaddedTileRgba, TILE_CONTENT_PX, TILE_GUARD_PX,

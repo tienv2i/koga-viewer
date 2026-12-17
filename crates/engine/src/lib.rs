@@ -23,17 +23,18 @@ pub use koga_viewer_engine_viewer::{
     Anchor9, BgEngineKind, BgEngineMode, BgOutputKind, BgOutputMode, BgPreviewKind, BgPreviewMode, BgRemoveParams,
     BgRemoveState, CropSpec, DecodeBudget, EDGE_NAV_ZONE_WIDTH, EditAnchor9, EditCropRect, EditFitMode,
     EditResampleFilter, ExtraToolKind, GeminiCorner, GeminiCornerKind, GeminiModeKind, GeminiRemoveMode,
-    GeminiWatermarkParams, GeminiWatermarkState, LoadStatus, LoadedImage, MipLevel, PadFill, PadMargins,
+    GeminiWatermarkParams, GeminiWatermarkState, LoadStatus, LoadedImage, MipLevel, OnnxModelSpec, PadFill, PadMargins,
     PaddedTileRgba, PlaylistEntry, QuickEditPipeline, QuickEditState, QuickEditTab, RembgModel, RembgModelKind,
     ResampleFilter, ResizeFitMode, SUPPORTED_IMAGE_MIME_TYPES, TILE_CONTENT_PX, TILE_GUARD_PX, TILE_SIZE_PX,
     ViewerState, WatermarkMethod, WatermarkMethodKind, WatermarkRegion, WatermarkRegionSpec, WatermarkRemoveParams,
     WatermarkShape, WatermarkShapeKind, WatermarkState, apply_quick_edit_and_encode, apply_quick_edit_rgba, choose_lod,
     clamp_crop_rect, compute_edge_nav_overlap, compute_fit_pad_rect, compute_gemini_roi, compute_output_dimensions,
-    compute_startup_window_size, detect_mime_type, enable_async_decode_with as enable_async_decode,
-    extract_padded_tile_rgba8, is_rembg_cli_available, mime_from_extension, probe_rembg_cli,
+    compute_startup_window_size, delete_onnx_model, detect_mime_type, download_onnx_model,
+    enable_async_decode_with as enable_async_decode, extract_padded_tile_rgba8, is_onnx_model_downloaded,
+    mime_from_extension, model_spec, onnx_model_path, onnx_models_dir, onnx_models_display_dir,
     remove_background_and_encode, remove_background_rgba, remove_gemini_watermark_and_encode,
-    remove_gemini_watermark_rgba, remove_watermarks_and_encode, remove_watermarks_rgba, resolve_rembg_command,
-    resolve_startup_path, rotated_dimensions,
+    remove_gemini_watermark_rgba, remove_watermarks_and_encode, remove_watermarks_rgba, resolve_startup_path,
+    rotated_dimensions,
 };
 
 use koga_viewer_engine_core::registry::{always_enabled, parse_params};

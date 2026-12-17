@@ -66,8 +66,6 @@ pub struct AppSettings {
     pub show_viewer_controls: bool,
     #[serde(default)]
     pub show_status_bar: bool,
-    #[serde(default)]
-    pub rembg_venv: String,
 }
 
 impl Default for AppSettings {
@@ -80,7 +78,6 @@ impl Default for AppSettings {
             auto_hide_toolbar: false,
             show_viewer_controls: true,
             show_status_bar: false,
-            rembg_venv: String::new(),
         }
     }
 }
@@ -212,8 +209,7 @@ pub fn settings_table() -> Table {
                         "locale": { "type": "string", "enum": ["en", "vi"] },
                         "auto_hide_toolbar": { "type": "boolean" },
                         "show_viewer_controls": { "type": "boolean" },
-                        "show_status_bar": { "type": "boolean" },
-                        "rembg_venv": { "type": "string" }
+                        "show_status_bar": { "type": "boolean" }
                     }
                 }),
                 enabled: always_enabled,
@@ -572,7 +568,6 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         auto_hide_toolbar: Option<bool>,
         show_viewer_controls: Option<bool>,
         show_status_bar: Option<bool>,
-        rembg_venv: Option<String>,
     }
     let p: P = parse_params("settings.apply", params)?;
 
@@ -627,9 +622,6 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         slot.settings.auto_hide_toolbar = auto_hide_tb;
         slot.settings.show_viewer_controls = show_vc;
         slot.settings.show_status_bar = show_sb;
-        if let Some(venv) = p.rembg_venv {
-            slot.settings.rembg_venv = venv.trim().to_string();
-        }
     }
     persist_if_attached(s)?;
 
@@ -738,7 +730,6 @@ mod tests {
             auto_hide_toolbar: false,
             show_viewer_controls: true,
             show_status_bar: false,
-            rembg_venv: "/home/user/.venvs/rembg".to_string(),
         };
         cfg.save_to(&path)?;
         let loaded = AppSettings::load_from(&path);

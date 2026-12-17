@@ -55,6 +55,7 @@ pub fn resolve_viewer_shortcut(key: ShortcutKey, mods: ShortcutModifiers) -> Opt
             ShortcutKey::Char('e') if mods.shift => cmd("key.export", "viewer.export"),
             ShortcutKey::Char('p') if !mods.shift => cmd("key.print", "viewer.print"),
             ShortcutKey::Char('c') if mods.shift => cmd("key.copy_path", "viewer.copyPath"),
+            ShortcutKey::Char('c') => cmd("key.copy_image", "viewer.copyImage"),
             ShortcutKey::Comma if !mods.shift => cmd("key.settings", "settings.open"),
             ShortcutKey::Plus | ShortcutKey::Equals => cmd("key.zoom_in", "viewer.zoom.in"),
             ShortcutKey::Minus => cmd("key.zoom_out", "viewer.zoom.out"),
@@ -106,6 +107,7 @@ mod tests {
             resolve_viewer_shortcut(ShortcutKey::Char('c'), ctrl_shift),
             cmd("key.copy_path", "viewer.copyPath")
         );
+        assert_eq!(resolve_viewer_shortcut(ShortcutKey::Char('c'), ctrl), cmd("key.copy_image", "viewer.copyImage"));
         assert_eq!(resolve_viewer_shortcut(ShortcutKey::Left, none), cmd("key.prev", "viewer.nav.prev"));
         assert_eq!(resolve_viewer_shortcut(ShortcutKey::Right, none), cmd("key.next", "viewer.nav.next"));
         assert_eq!(resolve_viewer_shortcut(ShortcutKey::Space, none), cmd("key.slideshow", "viewer.slideshow.toggle"));

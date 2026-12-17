@@ -8,10 +8,9 @@ use koga_viewer_engine::{
     BgEngineKind, BgOutputKind, BgPreviewKind, ButtonVariant, IconId, RembgModelKind, WatermarkMethodKind,
     WatermarkShapeKind,
 };
-use koga_viewer_ui_iced_kit::kit::{divider, segmented_group, toggle_control, toolbar_icon_button};
+use koga_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toggle_control, toolbar_icon_button};
 use koga_viewer_ui_iced_kit::quick_edit_kit::{
-    color_picker_panel, compact_icon_label_button, compact_text_input_with_placeholder, labeled_slider_row,
-    sidebar_footer_strip, standard_action_button,
+    color_picker_panel, compact_icon_label_button, labeled_slider_row, sidebar_footer_strip, standard_action_button,
 };
 use koga_viewer_ui_iced_kit::theme::ThemeTokens;
 
@@ -81,15 +80,15 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    // Engine selector: Smart Auto | Color Key | rembg CLI
+    // Engine selector: Smart Auto | Color Key | AI (ONNX)
     let smart_lbl = snap.ui.tr("viewer.bg.engine.smart");
     let chroma_lbl = snap.ui.tr("viewer.bg.engine.chroma");
-    let rembg_lbl = snap.ui.tr("viewer.bg.engine.rembg");
-    let eng_opts = vec![smart_lbl.clone(), chroma_lbl.clone(), rembg_lbl.clone()];
+    let onnx_lbl = snap.ui.tr("viewer.bg.engine.onnx");
+    let eng_opts = vec![smart_lbl.clone(), chroma_lbl.clone(), onnx_lbl.clone()];
     let sel_eng = match bg.engine {
         BgEngineKind::SmartAuto => smart_lbl.clone(),
         BgEngineKind::ColorKey => chroma_lbl.clone(),
-        BgEngineKind::RembgCli => rembg_lbl,
+        BgEngineKind::Onnx => onnx_lbl,
     };
     let s_m = smart_lbl;
     let c_m = chroma_lbl;
@@ -99,34 +98,32 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         } else if picked == c_m {
             BgEngineKind::ColorKey
         } else {
-            BgEngineKind::RembgCli
+            BgEngineKind::Onnx
         };
         UiMessage::BgRemove(BgRemoveMsg::SetEngine(e))
     });
 
-    let mut col = column![
-        action_strip,
-        divider(tokens),
-        enable_row,
-        divider(tokens),
+    let engine_section = column![
         text(snap.ui.tr("viewer.bg.engine"))
             .size(tokens.raw.font_size_sm)
             .color(tokens.text_muted)
             .wrapping(text::Wrapping::None),
         engine_seg,
     ]
-    .spacing(8)
+    .spacing(4)
     .width(Length::Fill);
 
-    if bg.engine == BgEngineKind::RembgCli {
+    let mut col = column![action_strip, divider(tokens), enable_row, engine_section].spacing(8).width(Length::Fill);
+
+    if bg.engine == BgEngineKind::Onnx {
         let model_opts: Vec<RembgModelChoice> =
             RembgModelKind::ALL.iter().map(|&m| RembgModelChoice { model: m, label: m.as_str().to_string() }).collect();
         let sel_m = model_opts.iter().find(|m| m.model == bg.rembg_model).cloned();
-        let picker: Element<'a, UiMessage> = if enabled {
+        let picker: Element<'a, UiMessage> = if enabled && !snap.bg_model_downloading {
             pick_list(model_opts, sel_m, |c| UiMessage::BgRemove(BgRemoveMsg::SetRembgModel(c.model)))
                 .width(Length::Fill)
                 .text_size(tokens.raw.font_size_sm)
-                .padding([4, 8])
+                .padding([5, 8])
                 .style(move |_, st| tokens.pick_list_style(st))
                 .menu_style(move |_| tokens.pick_menu_style())
                 .into()
@@ -134,63 +131,78 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             text(sel_m.map_or_else(String::new, |m| m.label))
                 .size(tokens.raw.font_size_sm)
                 .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None)
                 .into()
         };
-        let status_text = if let Some(path) = &snap.bg_rembg_path {
-            snap.ui.tr("viewer.bg.rembg_ready_path").replace("{path}", path)
-        } else if snap.bg_rembg_available {
-            snap.ui.tr("viewer.bg.rembg_ready")
+        let size_mb = bg.rembg_model.approx_size_mb();
+        let model_header = row![
+            text(snap.ui.tr("viewer.bg.model"))
+                .size(tokens.raw.font_size_sm)
+                .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None),
+            space::horizontal(),
+            text(format!("{size_mb} MB"))
+                .size(tokens.raw.font_size_sm)
+                .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None),
+        ]
+        .align_y(Alignment::Center)
+        .width(Length::Fill);
+
+        let status_text = if snap.bg_model_downloading {
+            snap.ui.tr("viewer.bg.model_downloading").replace("{model}", bg.rembg_model.as_str())
+        } else if snap.bg_model_downloaded {
+            snap.ui.tr("viewer.bg.model_ready")
         } else {
-            snap.ui.tr("viewer.bg.rembg_missing")
+            snap.ui.tr("viewer.bg.model_missing")
         };
-        let status_color = if snap.bg_rembg_available { tokens.accent } else { tokens.danger };
-        let venv_placeholder = snap.ui.tr("viewer.bg.venv.placeholder");
-        let venv_row = row![
-            compact_text_input_with_placeholder(
-                tokens,
-                &venv_placeholder,
-                &snap.bg_venv_text,
-                enabled,
-                |s| UiMessage::BgRemove(BgRemoveMsg::VenvTextChanged(s)),
-                UiMessage::BgRemove(BgRemoveMsg::VenvSubmit),
-            ),
-            toolbar_icon_button(
-                tokens,
-                IconId::Check,
-                Some(snap.ui.tr("viewer.bg.venv.apply")),
-                false,
-                enabled,
-                UiMessage::BgRemove(BgRemoveMsg::VenvSubmit),
-            ),
+        let status_color =
+            if snap.bg_model_downloading || snap.bg_model_downloaded { tokens.accent } else { tokens.text_muted };
+        let mut status_row = row![
+            text(status_text).size(tokens.raw.font_size_sm).color(status_color).wrapping(text::Wrapping::None),
+            space::horizontal(),
         ]
         .spacing(4)
         .align_y(Alignment::Center)
         .width(Length::Fill);
-        col = col
-            .push(
-                row![
-                    text(snap.ui.tr("viewer.bg.model"))
-                        .size(tokens.raw.font_size_sm)
-                        .color(tokens.text_muted)
-                        .wrapping(text::Wrapping::None),
-                    picker,
-                ]
-                .spacing(6)
-                .align_y(Alignment::Center),
-            )
-            .push(
-                text(snap.ui.tr("viewer.bg.venv"))
-                    .size(tokens.raw.font_size_sm)
-                    .color(tokens.text_muted)
-                    .wrapping(text::Wrapping::None),
-            )
-            .push(venv_row)
-            .push(text(status_text).size(tokens.raw.font_size_sm).color(status_color));
-        if let Some(err) = &snap.bg_error {
-            col = col.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
+        if snap.bg_model_downloaded && !snap.bg_model_downloading {
+            status_row = status_row.push(toolbar_icon_button(
+                tokens,
+                IconId::Trash,
+                Some(snap.ui.tr("viewer.bg.model_delete")),
+                false,
+                enabled,
+                UiMessage::BgRemove(BgRemoveMsg::DeleteModel),
+            ));
         }
+
+        let mut model_card = column![
+            column![model_header, picker].spacing(4).width(Length::Fill),
+            status_row,
+            text(snap.bg_models_dir.as_str())
+                .size(tokens.raw.font_size_sm)
+                .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None),
+        ]
+        .spacing(6)
+        .width(Length::Fill);
+
+        if !snap.bg_model_downloaded {
+            let dl_label = snap.ui.tr("viewer.bg.model_download").replace("{size}", &size_mb.to_string());
+            model_card = model_card.push(standard_action_button(
+                tokens,
+                dl_label,
+                ButtonVariant::Secondary,
+                enabled && !snap.bg_model_downloading,
+                UiMessage::BgRemove(BgRemoveMsg::DownloadModel),
+            ));
+        }
+        if let Some(err) = &snap.bg_error {
+            model_card = model_card.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
+        }
+        col = col.push(themed_panel(tokens, model_card));
     } else {
-        col = col.push(labeled_slider_row(
+        let mut matte_group = column![labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.bg.tolerance"),
             format!("{}%", snap.bg_draft_tolerance),
@@ -200,30 +212,35 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             enabled,
             |v| UiMessage::BgRemove(BgRemoveMsg::ToleranceChanged(v.round().clamp(1.0, 100.0) as u8)),
             UiMessage::BgRemove(BgRemoveMsg::ToleranceRelease),
-        ));
+        )]
+        .spacing(8)
+        .width(Length::Fill);
         if bg.engine == BgEngineKind::ColorKey {
-            col = col
-                .push(
+            matte_group = matte_group.push(
+                column![
                     text(snap.ui.tr("viewer.bg.key_color"))
                         .size(tokens.raw.font_size_sm)
                         .color(tokens.text_muted)
                         .wrapping(text::Wrapping::None),
-                )
-                .push(color_picker_panel(
-                    tokens,
-                    snap.bg_draft_key_color,
-                    &snap.bg_key_hex,
-                    snap.ui.tr("viewer.edit.color_hex"),
-                    [
-                        snap.ui.tr("viewer.edit.color_r"),
-                        snap.ui.tr("viewer.edit.color_g"),
-                        snap.ui.tr("viewer.edit.color_b"),
-                    ],
-                    enabled,
-                    |ev| UiMessage::BgRemove(BgRemoveMsg::KeyColorPicker(ev)),
-                ));
+                    color_picker_panel(
+                        tokens,
+                        snap.bg_draft_key_color,
+                        &snap.bg_key_hex,
+                        snap.ui.tr("viewer.edit.color_hex"),
+                        [
+                            snap.ui.tr("viewer.edit.color_r"),
+                            snap.ui.tr("viewer.edit.color_g"),
+                            snap.ui.tr("viewer.edit.color_b"),
+                        ],
+                        enabled,
+                        |ev| UiMessage::BgRemove(BgRemoveMsg::KeyColorPicker(ev)),
+                    ),
+                ]
+                .spacing(4)
+                .width(Length::Fill),
+            );
         }
-        col = col.push(
+        matte_group = matte_group.push(
             row![
                 text(snap.ui.tr("viewer.bg.contiguous"))
                     .size(tokens.raw.font_size_sm)
@@ -234,14 +251,15 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
                     UiMessage::BgRemove(BgRemoveMsg::SetContiguous(v))
                 }),
             ]
-            .align_y(Alignment::Center),
+            .align_y(Alignment::Center)
+            .width(Length::Fill),
         );
+        col = col.push(matte_group);
     }
 
     // Refinement: Edge Feather, Edge Shrink/Expand, Invert Mask
-    col = col
-        .push(divider(tokens))
-        .push(labeled_slider_row(
+    let refine_group = column![
+        labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.bg.feather"),
             format!("{} px", snap.bg_draft_feather),
@@ -251,8 +269,8 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             enabled,
             |v| UiMessage::BgRemove(BgRemoveMsg::FeatherChanged(v.round().clamp(0.0, 20.0) as u8)),
             UiMessage::BgRemove(BgRemoveMsg::FeatherRelease),
-        ))
-        .push(labeled_slider_row(
+        ),
+        labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.bg.edge_shift"),
             format!("{:+} px", snap.bg_draft_edge_shift),
@@ -262,20 +280,23 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             enabled,
             |v| UiMessage::BgRemove(BgRemoveMsg::EdgeShiftChanged(v.round().clamp(-10.0, 10.0) as i8)),
             UiMessage::BgRemove(BgRemoveMsg::EdgeShiftRelease),
-        ))
-        .push(
-            row![
-                text(snap.ui.tr("viewer.bg.invert"))
-                    .size(tokens.raw.font_size_sm)
-                    .color(tokens.text_muted)
-                    .wrapping(text::Wrapping::None),
-                space::horizontal(),
-                toggle_control(tokens, bg.invert_mask, "", enabled, |v| {
-                    UiMessage::BgRemove(BgRemoveMsg::SetInvertMask(v))
-                }),
-            ]
-            .align_y(Alignment::Center),
-        );
+        ),
+        row![
+            text(snap.ui.tr("viewer.bg.invert"))
+                .size(tokens.raw.font_size_sm)
+                .color(tokens.text_muted)
+                .wrapping(text::Wrapping::None),
+            space::horizontal(),
+            toggle_control(tokens, bg.invert_mask, "", enabled, |v| {
+                UiMessage::BgRemove(BgRemoveMsg::SetInvertMask(v))
+            }),
+        ]
+        .align_y(Alignment::Center)
+        .width(Length::Fill),
+    ]
+    .spacing(8)
+    .width(Length::Fill);
+    col = col.push(divider(tokens)).push(refine_group);
 
     // Output Background: Transparent | Color | Blur
     let tr_lbl = snap.ui.tr("viewer.bg.output.transparent");
@@ -300,18 +321,18 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         UiMessage::BgRemove(BgRemoveMsg::SetOutputMode(m))
     });
 
-    col = col
-        .push(divider(tokens))
-        .push(
-            text(snap.ui.tr("viewer.bg.output"))
-                .size(tokens.raw.font_size_sm)
-                .color(tokens.text_muted)
-                .wrapping(text::Wrapping::None),
-        )
-        .push(out_seg);
+    let mut out_group = column![
+        text(snap.ui.tr("viewer.bg.output"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        out_seg,
+    ]
+    .spacing(4)
+    .width(Length::Fill);
 
     if bg.output_mode == BgOutputKind::SolidColor {
-        col = col.push(color_picker_panel(
+        out_group = out_group.push(color_picker_panel(
             tokens,
             snap.bg_draft_replace_color,
             &snap.bg_replace_hex,
@@ -321,7 +342,7 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             |ev| UiMessage::BgRemove(BgRemoveMsg::ReplaceColorPicker(ev)),
         ));
     } else if bg.output_mode == BgOutputKind::BlurBackground {
-        col = col.push(labeled_slider_row(
+        out_group = out_group.push(labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.bg.blur_radius"),
             format!("{} px", snap.bg_draft_blur),
@@ -347,15 +368,17 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         let m = if picked == cm { BgPreviewKind::Composite } else { BgPreviewKind::AlphaMask };
         UiMessage::BgRemove(BgRemoveMsg::SetPreviewMode(m))
     });
-    col = col
-        .push(divider(tokens))
-        .push(
-            text(snap.ui.tr("viewer.bg.preview"))
-                .size(tokens.raw.font_size_sm)
-                .color(tokens.text_muted)
-                .wrapping(text::Wrapping::None),
-        )
-        .push(prev_seg);
+    let prev_group = column![
+        text(snap.ui.tr("viewer.bg.preview"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        prev_seg,
+    ]
+    .spacing(4)
+    .width(Length::Fill);
+
+    col = col.push(divider(tokens)).push(out_group).push(prev_group);
 
     col.into()
 }
@@ -364,7 +387,7 @@ pub fn bg_remove_footer<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: 
     let eng_text = match snap.bg_remove.engine {
         BgEngineKind::SmartAuto => snap.ui.tr("viewer.bg.engine.smart"),
         BgEngineKind::ColorKey => snap.ui.tr("viewer.bg.engine.chroma"),
-        BgEngineKind::RembgCli => format!("rembg ({})", snap.bg_remove.rembg_model.as_str()),
+        BgEngineKind::Onnx => format!("ONNX • {}", snap.bg_remove.rembg_model.as_str()),
     };
     let summary = row![
         text(eng_text).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None),
@@ -373,19 +396,21 @@ pub fn bg_remove_footer<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: 
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
+    let onnx_ready = snap.bg_remove.engine != BgEngineKind::Onnx || snap.bg_model_downloaded;
+    let can_save = enabled && snap.bg_remove.enabled && onnx_ready;
     let buttons = row![
         standard_action_button(
             tokens,
             snap.ui.tr("viewer.edit.save_copy"),
             ButtonVariant::Secondary,
-            enabled,
+            can_save,
             UiMessage::BgRemove(BgRemoveMsg::SaveCopy),
         ),
         standard_action_button(
             tokens,
             snap.ui.tr("viewer.edit.save"),
             ButtonVariant::Primary,
-            enabled,
+            can_save,
             UiMessage::BgRemove(BgRemoveMsg::SaveOverwrite),
         ),
     ]
@@ -510,20 +535,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         }
     }
 
-    let mut col = column![
-        action_strip,
-        divider(tokens),
-        enable_row,
-        divider(tokens),
-        text(snap.ui.tr("viewer.wm.regions"))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .wrapping(text::Wrapping::None),
-        reg_btns,
-        reg_list,
-    ]
-    .spacing(8)
-    .width(Length::Fill);
+    let mut reg_card = column![reg_btns, reg_list].spacing(6).width(Length::Fill);
 
     if let Some(sel_idx) = wm.selected_index
         && let Some(reg) = snap.wm_draft_regions.get(sel_idx)
@@ -540,15 +552,30 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             let s = if picked == rm { WatermarkShapeKind::Rectangle } else { WatermarkShapeKind::Ellipse };
             UiMessage::Watermark(WatermarkMsg::SetRegionShape(s))
         });
-        col = col
-            .push(
+        reg_card = reg_card.push(
+            column![
                 text(snap.ui.tr("viewer.wm.shape"))
                     .size(tokens.raw.font_size_sm)
                     .color(tokens.text_muted)
                     .wrapping(text::Wrapping::None),
-            )
-            .push(shape_seg);
+                shape_seg,
+            ]
+            .spacing(4)
+            .width(Length::Fill),
+        );
     }
+
+    let regions_section = column![
+        text(snap.ui.tr("viewer.wm.regions"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        themed_panel(tokens, reg_card),
+    ]
+    .spacing(4)
+    .width(Length::Fill);
+
+    let mut col = column![action_strip, divider(tokens), enable_row, regions_section].spacing(8).width(Length::Fill);
 
     // Method: Smart Inpaint | Auto Detect | Clone Patch
     let inp_lbl = snap.ui.tr("viewer.wm.method.inpaint");
@@ -573,16 +600,17 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         UiMessage::Watermark(WatermarkMsg::SetMethod(m))
     });
 
-    col = col
-        .push(divider(tokens))
-        .push(
+    let mut method_group = column![
+        column![
             text(snap.ui.tr("viewer.wm.method"))
                 .size(tokens.raw.font_size_sm)
                 .color(tokens.text_muted)
                 .wrapping(text::Wrapping::None),
-        )
-        .push(method_seg)
-        .push(labeled_slider_row(
+            method_seg,
+        ]
+        .spacing(4)
+        .width(Length::Fill),
+        labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.wm.strength"),
             format!("{}%", snap.wm_draft_strength),
@@ -592,8 +620,8 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             enabled,
             |v| UiMessage::Watermark(WatermarkMsg::StrengthChanged(v.round().clamp(0.0, 100.0) as u8)),
             UiMessage::Watermark(WatermarkMsg::StrengthRelease),
-        ))
-        .push(labeled_slider_row(
+        ),
+        labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.wm.feather"),
             format!("{} px", snap.wm_draft_feather),
@@ -603,10 +631,13 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             enabled,
             |v| UiMessage::Watermark(WatermarkMsg::FeatherChanged(v.round().clamp(0.0, 24.0) as u8)),
             UiMessage::Watermark(WatermarkMsg::FeatherRelease),
-        ));
+        ),
+    ]
+    .spacing(8)
+    .width(Length::Fill);
 
     if wm.method == WatermarkMethodKind::AutoDetect {
-        col = col.push(labeled_slider_row(
+        method_group = method_group.push(labeled_slider_row(
             tokens,
             snap.ui.tr("viewer.wm.sensitivity"),
             format!("{}%", snap.wm_draft_sensitivity),
@@ -619,7 +650,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         ));
     }
 
-    col = col.push(
+    method_group = method_group.push(
         row![
             text(snap.ui.tr("viewer.wm.show_boxes"))
                 .size(tokens.raw.font_size_sm)
@@ -630,8 +661,11 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
                 UiMessage::Watermark(WatermarkMsg::SetShowBoxes(v))
             }),
         ]
-        .align_y(Alignment::Center),
+        .align_y(Alignment::Center)
+        .width(Length::Fill),
     );
+
+    col = col.push(divider(tokens)).push(method_group);
 
     col.into()
 }
@@ -646,7 +680,7 @@ pub fn watermark_footer<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: 
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    let can_save = enabled && n > 0;
+    let can_save = enabled && snap.watermark.enabled && n > 0;
     let buttons = row![
         standard_action_button(
             tokens,

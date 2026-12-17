@@ -20,15 +20,16 @@ pub use gemini::{GeminiCornerKind, GeminiModeKind, GeminiWatermarkState, gemini_
 pub use handlers::{enable_async_decode, enable_async_decode_with, viewer_table};
 pub use koga_viewer_codecs::{
     Anchor9, BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, DecodeBudget, DecodedImageData,
-    EDGE_NAV_ZONE_WIDTH, EditCropRect, GeminiCorner, GeminiRemoveMode, GeminiWatermarkParams, MipLevel, PadFill,
-    PadMargins, PaddedTileRgba, QuickEditPipeline, RembgModel, ResampleFilter, ResizeFitMode,
+    EDGE_NAV_ZONE_WIDTH, EditCropRect, GeminiCorner, GeminiRemoveMode, GeminiWatermarkParams, MipLevel, OnnxModelSpec,
+    PadFill, PadMargins, PaddedTileRgba, QuickEditPipeline, RembgModel, ResampleFilter, ResizeFitMode,
     SUPPORTED_IMAGE_MIME_TYPES, TILE_CONTENT_PX, TILE_GUARD_PX, TILE_SIZE_PX, WatermarkMethod, WatermarkRegion,
     WatermarkRemoveParams, WatermarkShape, apply_quick_edit_and_encode, apply_quick_edit_rgba, build_mip_pyramid,
     choose_lod, clamp_crop_rect, compute_edge_nav_overlap, compute_fit_pad_rect, compute_gemini_roi,
-    compute_output_dimensions, decode_file_with_budget, detect_mime_type, extract_padded_tile_rgba8,
-    is_rembg_cli_available, mime_from_extension, probe_rembg_cli, remove_background_and_encode, remove_background_rgba,
+    compute_output_dimensions, decode_file_with_budget, delete_onnx_model, detect_mime_type, download_onnx_model,
+    extract_padded_tile_rgba8, is_onnx_model_downloaded, mime_from_extension, model_spec, onnx_model_path,
+    onnx_models_dir, onnx_models_display_dir, remove_background_and_encode, remove_background_rgba,
     remove_gemini_watermark_and_encode, remove_gemini_watermark_rgba, remove_watermarks_and_encode,
-    remove_watermarks_rgba, resolve_rembg_command, rotated_dimensions,
+    remove_watermarks_rgba, rotated_dimensions,
 };
 pub use quick_edit::{
     CropSpec, EditAnchor9, EditFitMode, EditResampleFilter, QuickEditState, QuickEditTab, quick_edit_table,

@@ -424,14 +424,14 @@ pub fn toggle_control<'a, Message: Clone + 'a>(
 ) -> Element<'a, Message> {
     let tm = ToggleSwitchMetrics::default();
     let raw_label = label.into();
-    let label_text =
-        if raw_label.is_empty() { ToggleSwitchMetrics::default_label(checked).to_string() } else { raw_label };
     let mut tg = toggler(checked)
-        .label(label_text)
         .size(tm.track_height)
         .spacing(tm.gap)
         .text_size(tokens.raw.font_size_sm)
         .style(move |_, st| tokens.toggler_style(st));
+    if !raw_label.is_empty() {
+        tg = tg.label(raw_label);
+    }
     if enabled {
         tg = tg.on_toggle(on_toggle);
     }

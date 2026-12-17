@@ -164,4 +164,19 @@ mod tests {
         cb.write_rgba8(2, 2, Arc::new(vec![255; 16]));
         assert!(cb.read_rgba8().is_none());
     }
+
+    #[test]
+    #[ignore = "touches the host OS clipboard"]
+    fn real_os_clipboard_roundtrip() {
+        let cb = SystemClipboard::new();
+        let src = vec![255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 0, 0, 0, 0];
+        cb.write_rgba8(2, 2, Arc::new(src.clone()));
+        std::thread::sleep(Duration::from_millis(300));
+        let got = cb.read_rgba8();
+        assert!(got.is_some(), "expected clipboard to contain written 2x2 image");
+        if let Some(img) = got {
+            assert_eq!((img.width, img.height), (2, 2));
+            assert_eq!(img.rgba, src);
+        }
+    }
 }

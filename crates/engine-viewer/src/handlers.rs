@@ -320,6 +320,16 @@ fn file_and_dialog_specs() -> Vec<CommandSpec> {
             undoable: false,
         },
         CommandSpec {
+            id: "viewer.copyImage",
+            label: "Copy Image",
+            summary: "Copy active image content to the system clipboard",
+            params_schema: json!({ "type": "object" }),
+            enabled: has_image,
+            run: cmd_copy_image,
+            journal: false,
+            undoable: false,
+        },
+        CommandSpec {
             id: "viewer.copyPath",
             label: "Copy Path",
             summary: "Push active image path notice for clipboard integration",
@@ -881,6 +891,21 @@ fn rotate_by(s: &mut Session, deg: f32) -> Result<Value> {
     let v = s.slot_mut::<ViewerState>()?;
     v.rotation_deg = (v.rotation_deg + deg).rem_euclid(360.0);
     Ok(json!({ "rotation_deg": v.rotation_deg }))
+}
+
+fn cmd_copy_image(s: &mut Session, _: &Value) -> Result<Value> {
+    let (w, h) = {
+        let v = s.slot::<ViewerState>()?;
+        let img = v.image.as_ref().ok_or_else(|| EngineError::Failed("no image loaded".to_string()))?;
+        let turns = ((v.rotation_deg.round() as i32).rem_euclid(360) / 90) % 2;
+        if turns == 1 { (img.height, img.width) } else { (img.width, img.height) }
+    };
+    let msg = {
+        let ui = s.slot::<UiState>()?;
+        ui.tr("viewer.copy_image.done").replace("{w}", &w.to_string()).replace("{h}", &h.to_string())
+    };
+    let _ = s.execute(CommandInvocation::new("ui.notice.push", json!({ "message": msg })));
+    Ok(json!({ "width": w, "height": h }))
 }
 
 fn cmd_copy_path(s: &mut Session, _: &Value) -> Result<Value> {

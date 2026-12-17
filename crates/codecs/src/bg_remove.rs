@@ -1,14 +1,12 @@
-//! Pure-Rust Background Remover + optional local `rembg` CLI integration (`L1`, zero GUI, `unsafe_code = "forbid"`).
+//! Pure-Rust Background Remover + native ONNX Runtime (`ort`) segmentation (`L1`, zero GUI, `unsafe_code = "forbid"`).
 
 use std::collections::VecDeque;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use image::RgbaImage;
 use image::imageops::blur;
 use koga_viewer_engine_core::{EngineError, Result};
 
+use crate::bg_onnx::{model_spec, run_onnx_mask};
 use crate::encode::encode_rgba_image;
 
 /// Background removal engine mode.
@@ -19,8 +17,8 @@ pub enum BgEngineMode {
     SmartAuto,
     /// Removes pixels matching a user-picked key color (studio backdrop / chroma key).
     ColorKey,
-    /// Invokes local `rembg` CLI (`rembg i -m <model>`) for deep-learning segmentation.
-    RembgCli,
+    /// Runs local ONNX segmentation models (`u2net`, `isnet-anime`, `birefnet`, `bria-rmbg`, ...) via `ort`.
+    Onnx,
 }
 
 /// Model name passed to `rembg i -m <model>` when [`BgEngineMode::RembgCli`] is selected.
@@ -61,6 +59,10 @@ impl RembgModel {
             Self::Silueta => "silueta",
         }
     }
+
+    pub const fn approx_size_mb(self) -> u16 {
+        model_spec(self).approx_size_mb
+    }
 }
 
 /// Output background replacement mode.
@@ -85,8 +87,6 @@ pub enum BgPreviewMode {
 pub struct BgRemoveParams {
     pub engine: BgEngineMode,
     pub rembg_model: RembgModel,
-    /// Optional Python virtual environment directory or direct `rembg` / `python` executable path.
-    pub rembg_venv: Option<String>,
     /// Color distance tolerance (`1..=100`, default `28`).
     pub tolerance: u8,
     /// Alpha edge feather radius in pixels (`0..=20`, default `2`).
@@ -112,7 +112,6 @@ impl Default for BgRemoveParams {
         Self {
             engine: BgEngineMode::SmartAuto,
             rembg_model: RembgModel::U2Net,
-            rembg_venv: None,
             tolerance: 28,
             feather_px: 2,
             edge_shift: 0,
@@ -127,147 +126,6 @@ impl Default for BgRemoveParams {
     }
 }
 
-/// Resolved executable command for running `rembg` (from a Python `venv` or system `PATH`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RembgExecutable {
-    pub program: PathBuf,
-    pub prefix_args: Vec<String>,
-    pub venv_dir: Option<PathBuf>,
-}
-
-impl RembgExecutable {
-    /// Human-readable display path (with `$HOME` abbreviated to `~`).
-    pub fn display_path(&self) -> String {
-        let raw = self.program.to_string_lossy();
-        if let Ok(home) = std::env::var("HOME")
-            && !home.is_empty()
-            && let Some(rest) = raw.strip_prefix(&home)
-        {
-            return format!("~{rest}");
-        }
-        raw.into_owned()
-    }
-}
-
-fn expand_tilde(raw: &str) -> PathBuf {
-    let trimmed = raw.trim();
-    if let Some(rest) = trimmed.strip_prefix("~/")
-        && let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home).join(rest);
-    }
-    if trimmed == "~"
-        && let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        return PathBuf::from(home);
-    }
-    PathBuf::from(trimmed)
-}
-
-fn resolve_from_venv_dir(dir: &Path) -> Option<RembgExecutable> {
-    if !dir.is_dir() {
-        return None;
-    }
-    for rel in ["bin/rembg", "Scripts/rembg.exe", "Scripts/rembg"] {
-        let exe = dir.join(rel);
-        if exe.is_file() {
-            return Some(RembgExecutable { program: exe, prefix_args: Vec::new(), venv_dir: Some(dir.to_path_buf()) });
-        }
-    }
-    for rel in ["bin/python3", "bin/python", "Scripts/python.exe", "Scripts/python"] {
-        let py = dir.join(rel);
-        if py.is_file() {
-            return Some(RembgExecutable {
-                program: py,
-                prefix_args: vec!["-m".to_string(), "rembg".to_string()],
-                venv_dir: Some(dir.to_path_buf()),
-            });
-        }
-    }
-    None
-}
-
-fn resolve_from_explicit_path(path: &Path) -> Option<RembgExecutable> {
-    if path.is_dir() {
-        return resolve_from_venv_dir(path);
-    }
-    if !path.is_file() {
-        return None;
-    }
-    let venv_dir =
-        path.parent().and_then(Path::parent).filter(|p| p.join("pyvenv.cfg").is_file()).map(Path::to_path_buf);
-    let fname = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
-    let prefix_args =
-        if fname.starts_with("python") { vec!["-m".to_string(), "rembg".to_string()] } else { Vec::new() };
-    Some(RembgExecutable { program: path.to_path_buf(), prefix_args, venv_dir })
-}
-
-fn find_rembg_in_path() -> Option<RembgExecutable> {
-    let path_var = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path_var) {
-        for name in ["rembg", "rembg.exe"] {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return resolve_from_explicit_path(&candidate);
-            }
-        }
-    }
-    None
-}
-
-fn default_venv_candidates() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    for env_key in ["REMBG_VENV", "VIRTUAL_ENV"] {
-        if let Ok(val) = std::env::var(env_key)
-            && !val.trim().is_empty()
-        {
-            dirs.push(expand_tilde(&val));
-        }
-    }
-    if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
-        && !xdg.trim().is_empty()
-    {
-        dirs.push(PathBuf::from(xdg).join("koga-viewer/venv"));
-    }
-    if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        let h = PathBuf::from(home);
-        dirs.push(h.join(".local/share/koga-viewer/venv"));
-        dirs.push(h.join(".venvs/rembg"));
-        dirs.push(h.join(".rembg-venv"));
-        dirs.push(h.join("rembg-venv"));
-    }
-    dirs.push(PathBuf::from(".venv"));
-    dirs.push(PathBuf::from("venv"));
-    dirs
-}
-
-/// Resolves the `rembg` command from an explicit Python `venv` / binary path or auto-detected locations.
-pub fn resolve_rembg_command(venv_override: Option<&str>) -> Option<RembgExecutable> {
-    if let Some(raw) = venv_override.map(str::trim).filter(|s| !s.is_empty()) {
-        return resolve_from_explicit_path(&expand_tilde(raw));
-    }
-    for dir in default_venv_candidates() {
-        if let Some(exe) = resolve_from_explicit_path(&dir) {
-            return Some(exe);
-        }
-    }
-    find_rembg_in_path()
-}
-
-/// Returns `true` if `rembg` is detected in a Python `venv` or on `PATH` (fast filesystem check).
-pub fn is_rembg_cli_available() -> bool {
-    resolve_rembg_command(None).is_some()
-}
-
-/// Probes `rembg` availability for the given optional venv path, returning its display path when found.
-pub fn probe_rembg_cli(venv_override: Option<&str>) -> Option<String> {
-    resolve_rembg_command(venv_override).map(|exe| exe.display_path())
-}
-
 /// Computes foreground alpha mask `[0.0..=1.0]` (`1.0` = foreground, `0.0` = background) and
 /// composites the requested output background (`Transparent`, `SolidColor`, `BlurBackground`, or `AlphaMask`).
 pub fn remove_background_rgba(width: u32, height: u32, rgba: Vec<u8>, params: &BgRemoveParams) -> Result<Vec<u8>> {
@@ -279,8 +137,8 @@ pub fn remove_background_rgba(width: u32, height: u32, rgba: Vec<u8>, params: &B
         return Ok(rgba);
     }
 
-    let mut mask = if params.engine == BgEngineMode::RembgCli {
-        run_rembg_cli_mask(width, height, &rgba, params.rembg_model, params.rembg_venv.as_deref())?
+    let mut mask = if params.engine == BgEngineMode::Onnx {
+        run_onnx_mask(width, height, &rgba, params.rembg_model)?
     } else {
         compute_builtin_fg_mask(width as usize, height as usize, &rgba, params)
     };
@@ -300,59 +158,6 @@ pub fn remove_background_rgba(width: u32, height: u32, rgba: Vec<u8>, params: &B
     Ok(composite_with_mask(width, height, &rgba, &mask, params))
 }
 
-/// Runs `rembg i -m <model>` (from venv or `PATH`) on PNG-encoded input and extracts its normalized alpha mask.
-fn run_rembg_cli_mask(
-    width: u32,
-    height: u32,
-    rgba: &[u8],
-    model: RembgModel,
-    venv_override: Option<&str>,
-) -> Result<Vec<f32>> {
-    let exe = resolve_rembg_command(venv_override).ok_or_else(|| {
-        EngineError::Failed(
-            "rembg CLI not found (install `pip install rembg[cli]` or set a Python venv path)".to_string(),
-        )
-    })?;
-    let img = RgbaImage::from_raw(width, height, rgba.to_vec())
-        .ok_or_else(|| EngineError::Failed("invalid image buffer".to_string()))?;
-    let png_in = encode_rgba_image(&img, "png", 100)?;
-    let mut cmd = Command::new(&exe.program);
-    cmd.args(&exe.prefix_args).args(["i", "-m", model.as_cli_name()]);
-    if let Some(venv) = &exe.venv_dir {
-        cmd.env("VIRTUAL_ENV", venv);
-        let bin_dir = if venv.join("bin").is_dir() { venv.join("bin") } else { venv.join("Scripts") };
-        let mut paths = vec![bin_dir];
-        if let Some(existing) = std::env::var_os("PATH") {
-            paths.extend(std::env::split_paths(&existing));
-        }
-        if let Ok(joined) = std::env::join_paths(paths) {
-            cmd.env("PATH", joined);
-        }
-    }
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| EngineError::Failed(format!("failed launching `{}`: {e}", exe.display_path())))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        let _ = stdin.write_all(&png_in);
-    }
-    let output =
-        child.wait_with_output().map_err(|e| EngineError::Failed(format!("failed waiting for rembg CLI: {e}")))?;
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(EngineError::Failed(format!("rembg CLI failed: {}", err.trim())));
-    }
-    let decoded = image::load_from_memory(&output.stdout)
-        .map_err(|e| EngineError::Failed(format!("failed decoding rembg PNG output: {e}")))?
-        .to_rgba8();
-    if decoded.width() != width || decoded.height() != height {
-        return Err(EngineError::Failed("rembg output dimensions mismatch".to_string()));
-    }
-    Ok(decoded.as_raw().as_chunks::<4>().0.iter().map(|px| f32::from(px[3]) / 255.0).collect())
-}
-
 fn compute_builtin_fg_mask(w: usize, h: usize, rgba: &[u8], params: &BgRemoveParams) -> Vec<f32> {
     // Max perceptual RGB distance for background matching (~0..=441 scaled by tolerance 1..=100)
     let thresh = f32::from(params.tolerance.clamp(1, 100)) * 2.4;
@@ -363,7 +168,7 @@ fn compute_builtin_fg_mask(w: usize, h: usize, rgba: &[u8], params: &BgRemovePar
         BgEngineMode::ColorKey => {
             vec![[f32::from(params.key_color[0]), f32::from(params.key_color[1]), f32::from(params.key_color[2])]]
         }
-        BgEngineMode::SmartAuto | BgEngineMode::RembgCli => sample_border_palette(w, h, rgba),
+        BgEngineMode::SmartAuto | BgEngineMode::Onnx => sample_border_palette(w, h, rgba),
     };
 
     if params.contiguous {
@@ -675,31 +480,5 @@ mod tests {
         assert_eq!(RembgModel::BirefnetMassive.as_cli_name(), "birefnet-massive");
         assert_eq!(RembgModel::BriaRmbg.as_cli_name(), "bria-rmbg");
         assert!(RembgModel::ALL.contains(&RembgModel::IsnetAnime));
-    }
-
-    #[test]
-    fn resolve_rembg_command_supports_venv_bin_and_python_fallback()
-    -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let base = std::env::temp_dir().join(format!("koga_rembg_venv_test_{}", std::process::id()));
-        let bin = base.join("bin");
-        std::fs::create_dir_all(&bin)?;
-        let py = bin.join("python3");
-        std::fs::write(&py, "#!/bin/sh\n")?;
-        let exe_py = resolve_rembg_command(base.to_str()).ok_or("expected python fallback")?;
-        assert_eq!(exe_py.program, py);
-        assert_eq!(exe_py.prefix_args, vec!["-m", "rembg"]);
-        assert_eq!(exe_py.venv_dir.as_deref(), Some(base.as_path()));
-
-        let rembg_bin = bin.join("rembg");
-        std::fs::write(&rembg_bin, "#!/bin/sh\n")?;
-        let exe_bin = resolve_rembg_command(base.to_str()).ok_or("expected rembg bin")?;
-        assert_eq!(exe_bin.program, rembg_bin);
-        assert!(exe_bin.prefix_args.is_empty());
-
-        let missing = base.join("does-not-exist");
-        assert!(resolve_rembg_command(missing.to_str()).is_none());
-
-        let _ = std::fs::remove_dir_all(&base);
-        Ok(())
     }
 }

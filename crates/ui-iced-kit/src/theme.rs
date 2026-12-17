@@ -255,14 +255,7 @@ impl ThemeTokens {
             background: if is_toggled { self.accent } else { to_iced_color(st.background) }.into(),
             background_border_width: st.border_width,
             background_border_color: if is_toggled { self.accent } else { to_iced_color(st.border_color) },
-            foreground: if is_toggled {
-                fg_active
-            } else if disabled {
-                self.text_muted
-            } else {
-                self.text
-            }
-            .into(),
+            foreground: if is_toggled { fg_active } else { self.text_muted }.into(),
             foreground_border_width: 0.0,
             foreground_border_color: Color::TRANSPARENT,
             text_color: Some(if disabled {

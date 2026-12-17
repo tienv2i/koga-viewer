@@ -1,4 +1,4 @@
-//! Undoable non-destructive Background Remover (`rembg` + built-in matting) state & commands (`L2`).
+//! Undoable non-destructive Background Remover (native ONNX + built-in matting) state & commands (`L2`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use koga_viewer_codecs::{
 };
 use koga_viewer_engine_core::registry::{CommandSpec, Table, parse_params};
 use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
-use koga_viewer_engine_ui::{SettingsSlot, UiState};
+use koga_viewer_engine_ui::UiState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -20,7 +20,7 @@ pub enum BgEngineKind {
     #[default]
     SmartAuto,
     ColorKey,
-    RembgCli,
+    Onnx,
 }
 
 impl BgEngineKind {
@@ -28,7 +28,7 @@ impl BgEngineKind {
         match self {
             Self::SmartAuto => "smart_auto",
             Self::ColorKey => "color_key",
-            Self::RembgCli => "rembg_cli",
+            Self::Onnx => "onnx",
         }
     }
 
@@ -36,7 +36,7 @@ impl BgEngineKind {
         match raw.trim().to_ascii_lowercase().as_str() {
             "smart_auto" | "auto" => Some(Self::SmartAuto),
             "color_key" | "chroma" => Some(Self::ColorKey),
-            "rembg_cli" | "rembg" => Some(Self::RembgCli),
+            "onnx" | "ai" | "rembg_cli" | "rembg" => Some(Self::Onnx),
             _ => None,
         }
     }
@@ -45,7 +45,7 @@ impl BgEngineKind {
         match self {
             Self::SmartAuto => BgEngineMode::SmartAuto,
             Self::ColorKey => BgEngineMode::ColorKey,
-            Self::RembgCli => BgEngineMode::RembgCli,
+            Self::Onnx => BgEngineMode::Onnx,
         }
     }
 }
@@ -114,6 +114,10 @@ impl RembgModelKind {
             Self::U2NetHuman => RembgModel::U2NetHuman,
             Self::Silueta => RembgModel::Silueta,
         }
+    }
+
+    pub const fn approx_size_mb(self) -> u16 {
+        self.to_codec().approx_size_mb()
     }
 }
 
@@ -191,8 +195,6 @@ pub struct BgRemoveState {
     pub enabled: bool,
     pub engine: BgEngineKind,
     pub rembg_model: RembgModelKind,
-    #[serde(default)]
-    pub rembg_venv: String,
     pub tolerance: u8,
     pub feather_px: u8,
     pub edge_shift: i8,
@@ -211,7 +213,6 @@ impl Default for BgRemoveState {
             enabled: false,
             engine: BgEngineKind::SmartAuto,
             rembg_model: RembgModelKind::U2Net,
-            rembg_venv: String::new(),
             tolerance: 28,
             feather_px: 2,
             edge_shift: 0,
@@ -228,11 +229,9 @@ impl Default for BgRemoveState {
 
 impl BgRemoveState {
     pub fn to_params(&self) -> BgRemoveParams {
-        let venv = self.rembg_venv.trim();
         BgRemoveParams {
             engine: self.engine.to_codec(),
             rembg_model: self.rembg_model.to_codec(),
-            rembg_venv: (!venv.is_empty()).then(|| venv.to_string()),
             tolerance: self.tolerance,
             feather_px: self.feather_px,
             edge_shift: self.edge_shift,
@@ -312,7 +311,6 @@ fn cmd_bg_set_params(s: &mut Session, params: &Value) -> Result<Value> {
         enabled: Option<bool>,
         engine: Option<String>,
         rembg_model: Option<String>,
-        rembg_venv: Option<String>,
         tolerance: Option<u8>,
         feather_px: Option<u8>,
         edge_shift: Option<i8>,
@@ -340,10 +338,6 @@ fn cmd_bg_set_params(s: &mut Session, params: &Value) -> Result<Value> {
             command: "viewer.bg.setParams".to_string(),
             message: format!("unknown rembg model `{raw}`"),
         })?;
-    }
-    let persist_venv = p.rembg_venv.map(|v| v.trim().to_string());
-    if let Some(ref venv) = persist_venv {
-        st.rembg_venv = venv.clone();
     }
     if let Some(v) = p.tolerance {
         st.tolerance = v.clamp(1, 100);
@@ -381,21 +375,11 @@ fn cmd_bg_set_params(s: &mut Session, params: &Value) -> Result<Value> {
             message: format!("unknown preview_mode `{raw}`"),
         })?;
     }
-    let out = json!({ "enabled": st.enabled, "engine": st.engine.as_str() });
-    if let Some(venv) = persist_venv
-        && let Ok(slot) = s.slot_mut::<SettingsSlot>()
-    {
-        slot.settings.rembg_venv = venv;
-        if let Some(path) = &slot.storage_path {
-            let _ = slot.settings.save_to(path);
-        }
-    }
-    Ok(out)
+    Ok(json!({ "enabled": st.enabled, "engine": st.engine.as_str() }))
 }
 
 fn cmd_bg_reset(s: &mut Session, _: &Value) -> Result<Value> {
-    let keep_venv = s.slot::<BgRemoveState>()?.rembg_venv.clone();
-    *s.slot_mut::<BgRemoveState>()? = BgRemoveState { rembg_venv: keep_venv, ..Default::default() };
+    *s.slot_mut::<BgRemoveState>()? = BgRemoveState::default();
     Ok(json!({ "reset": true }))
 }
 
@@ -417,15 +401,7 @@ fn cmd_bg_save(s: &mut Session, params: &Value) -> Result<Value> {
         };
         (img.path.clone(), w, h, rgba)
     };
-    let mut bg_params = s.slot::<BgRemoveState>()?.to_params();
-    if bg_params.rembg_venv.is_none()
-        && let Ok(slot) = s.slot::<SettingsSlot>()
-    {
-        let saved = slot.settings.rembg_venv.trim();
-        if !saved.is_empty() {
-            bg_params.rembg_venv = Some(saved.to_string());
-        }
-    }
+    let bg_params = s.slot::<BgRemoveState>()?.to_params();
     let out_path = p.path.filter(|raw| !raw.trim().is_empty()).map_or(src_path, PathBuf::from);
     let fmt = format_from_path(&out_path);
     let quality = p.quality.clamp(1, 100);
@@ -494,15 +470,14 @@ mod tests {
 
         s.execute(CommandInvocation::new(
             "viewer.bg.setParams",
-            json!({ "engine": "rembg_cli", "rembg_model": "isnet-anime", "rembg_venv": "~/.venvs/rembg" }),
+            json!({ "engine": "onnx", "rembg_model": "isnet-anime" }),
         ))?;
         let st = s.slot::<BgRemoveState>()?;
+        assert_eq!(st.engine, BgEngineKind::Onnx);
         assert_eq!(st.rembg_model, RembgModelKind::IsnetAnime);
-        assert_eq!(st.rembg_venv, "~/.venvs/rembg");
-        assert_eq!(s.slot::<SettingsSlot>()?.settings.rembg_venv, "~/.venvs/rembg");
 
         s.execute(CommandInvocation::new("viewer.bg.reset", json!({})))?;
-        assert_eq!(s.slot::<BgRemoveState>()?.rembg_venv, "~/.venvs/rembg");
+        assert_eq!(s.slot::<BgRemoveState>()?.engine, BgEngineKind::SmartAuto);
         Ok(())
     }
 }

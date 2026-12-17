@@ -9,7 +9,7 @@ use iced::{Point, Size, mouse, window};
 use koga_viewer_engine::{
     AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ControlStatus, DebugLogEntry, EditAnchor9,
     EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind, GeminiModeKind, GeminiWatermarkState,
-    QuickEditState, QuickEditTab, RembgModelKind, Session, SettingsSlot, UiState, ViewerState, WatermarkMethodKind,
+    QuickEditState, QuickEditTab, RembgModelKind, Session, UiState, ViewerState, WatermarkMethodKind,
     WatermarkRegionSpec, WatermarkShapeKind, WatermarkState,
 };
 use koga_viewer_system_dialog::SystemDialogResult;
@@ -49,9 +49,9 @@ pub struct UiSnapshot {
     pub gemini_draft_my: u32,
     pub bg_remove: BgRemoveState,
     pub bg_preview_handle: Option<Handle>,
-    pub bg_rembg_available: bool,
-    pub bg_rembg_path: Option<String>,
-    pub bg_venv_text: String,
+    pub bg_model_downloaded: bool,
+    pub bg_model_downloading: bool,
+    pub bg_models_dir: String,
     pub bg_error: Option<String>,
     pub bg_draft_tolerance: u8,
     pub bg_draft_feather: u8,
@@ -108,9 +108,9 @@ impl Default for UiSnapshot {
             gemini_draft_my: 32,
             bg_remove: BgRemoveState::default(),
             bg_preview_handle: None,
-            bg_rembg_available: false,
-            bg_rembg_path: None,
-            bg_venv_text: String::new(),
+            bg_model_downloaded: false,
+            bg_model_downloading: false,
+            bg_models_dir: String::new(),
             bg_error: None,
             bg_draft_tolerance: 28,
             bg_draft_feather: 2,
@@ -157,12 +157,7 @@ impl UiSnapshot {
         let viewer = session.slot::<ViewerState>().cloned().unwrap_or_default();
         let quick_edit = session.slot::<QuickEditState>().cloned().unwrap_or_default();
         let gemini = session.slot::<GeminiWatermarkState>().cloned().unwrap_or_default();
-        let mut bg_remove = session.slot::<BgRemoveState>().cloned().unwrap_or_default();
-        if bg_remove.rembg_venv.is_empty()
-            && let Ok(slot) = session.slot::<SettingsSlot>()
-        {
-            bg_remove.rembg_venv = slot.settings.rembg_venv.clone();
-        }
+        let bg_remove = session.slot::<BgRemoveState>().cloned().unwrap_or_default();
         let watermark = session.slot::<WatermarkState>().cloned().unwrap_or_default();
         let can_undo = session.can_undo();
         let can_redo = session.can_redo();
@@ -224,11 +219,11 @@ impl UiSnapshot {
             bg_key_hex: "#FFFFFF".to_string(),
             bg_draft_replace_color: bg_remove.replace_color,
             bg_replace_hex: "#FFFFFF".to_string(),
-            bg_venv_text: bg_remove.rembg_venv.clone(),
             bg_remove,
             bg_preview_handle: None,
-            bg_rembg_available: false,
-            bg_rembg_path: None,
+            bg_model_downloaded: false,
+            bg_model_downloading: false,
+            bg_models_dir: String::new(),
             bg_error: None,
             wm_draft_regions: watermark.regions.clone(),
             wm_draft_strength: watermark.strength,
@@ -358,8 +353,9 @@ pub enum BgRemoveMsg {
     SetEnabled(bool),
     SetEngine(BgEngineKind),
     SetRembgModel(RembgModelKind),
-    VenvTextChanged(String),
-    VenvSubmit,
+    DownloadModel,
+    ModelDownloadFinished(Result<(), String>),
+    DeleteModel,
     ToleranceChanged(u8),
     ToleranceRelease,
     FeatherChanged(u8),
