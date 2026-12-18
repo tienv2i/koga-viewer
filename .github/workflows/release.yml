@@ -116,9 +116,16 @@ jobs:
           chmod 0755 "bin-stage/koga-viewer"
           cp "bin-stage/koga-viewer" "dist/${STAGE}/koga-viewer"
           cp assets/icons/koga-viewer.svg "dist/${STAGE}/icons/"
+          cp packaging/desktop/koga-viewer.desktop "dist/${STAGE}/"
           cp README.md "dist/${STAGE}/"
           tar -C dist -czf "dist/${STAGE}.tar.gz" "${STAGE}"
           rm -rf "dist/${STAGE}"
+
+      - name: Verify installer version, install, checksum rejection and update
+        run: bash packaging/test-install.sh "${{ steps.meta.outputs.tag }}" dist
+
+      - name: Include installer in release checksums
+        run: cp install.sh dist/
 
       - name: Upload stripped binaries for packagers
         uses: actions/upload-artifact@v4
@@ -130,7 +137,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: release-tarball-x86_64
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/install.sh
 
   package-native:
     name: Package deb, rpm & Arch zst (x86_64)

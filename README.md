@@ -10,6 +10,16 @@ Uses a layered headless Engine Core (`L0`–`L3`), Shared Media Codecs (`L1`), P
 - **High-Speed Pipelined Decoding**: `BufReader` streaming, `Tier 2` `512×512` padded-tile mip pyramids for `> 4096 px` images, `Tier 3` low-RAM streaming overview (`> 512 MiB` raw PNG/TIFF/JPEG), async background sibling scan, and local GUI GPU thumbnail LRU cache (`ThumbnailCoordinator`).
 - **Desktop Polish & Automation**: Native Wayland `text-scaling-factor` scaling + GNOME-aware `window_titlebar` (`KOGA_VIEWER_CSD`), custom SVG/PNG app icon (`assets/icons/koga-viewer.*`), persistent settings (`~/.config/koga-viewer/settings.json`), tabbed Settings (`General`, `Appearance`, `Debug` IME test), floating capsule bottom bar, EN/VI i18n, keyboard shortcuts, locked modal dialogs with Live Preview, Freedesktop Trash (`Del`), and loopback TCP JSON-lines RPC (`LiveControlServer`).
 
+## Install or update from GitHub
+
+On Linux x86_64 with glibc, Bash, curl, GNU tar, coreutils, awk and the dav1d runtime, run the following as your normal user.
+
+```sh
+curl -fsSL https://github.com/tienv2i/koga-viewer/releases/latest/download/install.sh | bash
+```
+
+Run the same command again to upgrade. Each release's script downloads its matching archive, checks SHA-256 and tests the binary before replacing `~/.local/bin/koga-viewer`. Launch Koga Viewer from the applications menu or run `~/.local/bin/koga-viewer`. The desktop entry and icon use `$XDG_DATA_HOME`, defaulting to `~/.local/share`.
+
 ## Build, Test, Benchmark & Install
 
 ```sh

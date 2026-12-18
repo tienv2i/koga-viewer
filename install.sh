@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Install this release for the current Linux user.
+set -euo pipefail
+
+main() {
+    local tag=v1.0.2
+    local base="https://github.com/tienv2i/koga-viewer/releases/download/$tag"
+    local bundle="koga-viewer-$tag-x86_64-unknown-linux-gnu"
+    local archive="$bundle.tar.gz"
+    local bin="${HOME:?}/.local/bin"
+    local data="${XDG_DATA_HOME:-$HOME/.local/share}"
+    local command_name
+
+    if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+        echo "Koga Viewer requires Linux x86_64." >&2
+        return 1
+    fi
+    for command_name in curl tar sha256sum awk install mktemp; do
+        command -v "$command_name" >/dev/null || { echo "Missing $command_name" >&2; return 1; }
+    done
+
+    if [[ "$bin" != /* || "$data" != /* || "$bin" =~ [[:cntrl:]] || "$bin" == *['"`$\']* ]]; then
+        echo "Unsupported HOME or XDG_DATA_HOME for desktop installation." >&2
+        return 1
+    fi
+    work=$(mktemp -d)
+    trap 'rm -rf -- "$work"' EXIT
+    cd "$work"
+    echo "Downloading Koga Viewer $tag..."
+    for file in SHA256SUMS.txt "$archive"; do
+        curl --proto '=https' -fsSL --retry 3 -o "$file" "$base/$file"
+    done
+    awk -v name="$archive" '$2 == name {print $1 "  " name}' SHA256SUMS.txt | sha256sum --check --strict -
+    tar -xzf "$archive" --no-same-owner -- "$bundle/koga-viewer" "$bundle/icons/koga-viewer.svg" "$bundle/koga-viewer.desktop"
+    # Check runtime dependencies before replacing an existing installation.
+    "$bundle/koga-viewer" --help >/dev/null
+
+    # Quote the absolute executable path even when the desktop session lacks ~/.local/bin.
+    export KOGA_EXEC="$bin/koga-viewer"
+    awk '/^Exec=/ {
+        path=ENVIRON["KOGA_EXEC"]
+        gsub(/%/, "%%", path)
+        print "Exec=\"" path "\" %f"
+        next
+    } {print}' "$bundle/koga-viewer.desktop" > koga-viewer.desktop
+    install -Dm644 "$bundle/icons/koga-viewer.svg" "$data/icons/hicolor/scalable/apps/koga-viewer.svg"
+    install -Dm644 koga-viewer.desktop "$data/applications/koga-viewer.desktop"
+    mkdir -p "$bin"
+    staged=$(mktemp "$bin/.koga-viewer.XXXXXXXX")
+    trap 'rm -rf -- "$work"; rm -f -- "$staged"' EXIT
+    install -m755 "$bundle/koga-viewer" "$staged"
+    mv -fT "$staged" "$bin/koga-viewer"
+    if command -v update-desktop-database >/dev/null; then
+        update-desktop-database "$data/applications" || echo "Could not refresh desktop cache." >&2
+    fi
+    echo "Installed Koga Viewer $tag at $bin/koga-viewer"
+}
+
+main

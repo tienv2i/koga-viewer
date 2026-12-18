@@ -97,3 +97,8 @@ Design every new feature and interactive control to obey these invariants from d
   - **Archive on completion**: When a plan is done, move `docs/plans/<slug>.md` into `docs/plans/archive/` so `docs/plans/` only holds active work.
 - **Phase Commits**:
   - After completing each phase and passing `cargo xtask ci`, commit cleanly (1 atomic commit per phase).
+
+## 7. Release installer
+
+- For every release, update the pinned tag in `install.sh` together with the workspace version and `Cargo.lock`. Keep the asset name, archive layout, desktop entry, checksum verification and README install instructions in sync.
+- Before pushing the matching annotated tag, run `cargo xtask ci` and `bash packaging/test-install.sh vX.Y.Z dist` against the staged Linux tarball. Publish `install.sh` and its SHA-256 with every release. Verify the published installer in a temporary HOME.
