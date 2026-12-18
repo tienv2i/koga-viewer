@@ -3,8 +3,22 @@
 set -euo pipefail
 
 main() {
-    local tag=v1.0.2
-    local base="https://github.com/tienv2i/koga-viewer/releases/download/$tag"
+    local tag=v1.0.3
+    local releases=https://github.com/tienv2i/koga-viewer/releases
+    local latest
+    if (( $# > 1 )) || [[ $# == 1 && $1 != --update ]]; then
+        echo "Usage: bash install.sh [--update]" >&2
+        return 2
+    fi
+    if [[ ${1:-} == --update ]]; then
+        latest=$(curl --proto '=https' -fsSIL --retry 3 -o /dev/null -w '%{url_effective}' "$releases/latest")
+        tag=${latest#"$releases/tag/"}
+        if [[ ! $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unable to resolve the latest stable GitHub release." >&2
+            return 1
+        fi
+    fi
+    local base="$releases/download/$tag"
     local bundle="koga-viewer-$tag-x86_64-unknown-linux-gnu"
     local archive="$bundle.tar.gz"
     local bin="${HOME:?}/.local/bin"
@@ -56,4 +70,4 @@ main() {
     echo "Installed Koga Viewer $tag at $bin/koga-viewer"
 }
 
-main
+main "$@"

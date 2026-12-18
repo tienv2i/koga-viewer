@@ -1,5 +1,7 @@
 //! Headless image viewer state, commands, export/print, and trash handlers (`L2`, zero GUI).
 
+mod about;
+pub use about::BUILD_VERSION;
 pub mod bg_remove;
 mod controls;
 mod export;

@@ -16,6 +16,10 @@ cat > "$work/curl" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 file="${@: -1}"
+if [[ "$file" == https://github.com/tienv2i/koga-viewer/releases/latest ]]; then
+    echo "https://github.com/tienv2i/koga-viewer/releases/tag/$TAG"
+    exit 0
+fi
 [[ "$file" == "https://github.com/tienv2i/koga-viewer/releases/download/$TAG/"* ]]
 cp "$ASSETS/${file##*/}" .
 MOCK
@@ -23,14 +27,17 @@ chmod +x "$work/curl"
 export PATH="$work:$PATH"
 bash install.sh
 bin="$HOME/.local/bin/koga-viewer"
-"$bin" --help >/dev/null
+revision=$(git rev-parse HEAD)
+"$bin" --version | grep -Fx "koga-viewer ${tag#v}+${revision:0:8}"
 test -s "$XDG_DATA_HOME/icons/hicolor/scalable/apps/koga-viewer.svg"
 grep -Fxq "Exec=\"$bin\" %f" "$XDG_DATA_HOME/applications/koga-viewer.desktop"
 echo old > "$bin"
 cp "$ASSETS/SHA256SUMS.txt" "$work/good"
 sed -i 's/^[a-f0-9]*/0000000000000000000000000000000000000000000000000000000000000000/' "$ASSETS/SHA256SUMS.txt"
-if bash install.sh; then exit 1; fi
+if bash install.sh --update; then exit 1; fi
 grep -Fxq old "$bin"
 cp "$work/good" "$ASSETS/SHA256SUMS.txt"
-bash install.sh
+# A saved installer must discover a newer release even with a stale pinned tag.
+sed "s/local tag=$tag/local tag=v0.0.1/" install.sh > "$work/old.sh"
+bash "$work/old.sh" --update
 "$bin" --help >/dev/null

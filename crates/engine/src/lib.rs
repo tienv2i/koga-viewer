@@ -20,8 +20,8 @@ pub use koga_viewer_engine_ui::{
     attach_storage,
 };
 pub use koga_viewer_engine_viewer::{
-    Anchor9, BgEngineKind, BgEngineMode, BgOutputKind, BgOutputMode, BgPreviewKind, BgPreviewMode, BgRemoveParams,
-    BgRemoveState, CropSpec, DecodeBudget, EDGE_NAV_ZONE_WIDTH, EditAnchor9, EditCropRect, EditFitMode,
+    Anchor9, BUILD_VERSION, BgEngineKind, BgEngineMode, BgOutputKind, BgOutputMode, BgPreviewKind, BgPreviewMode,
+    BgRemoveParams, BgRemoveState, CropSpec, DecodeBudget, EDGE_NAV_ZONE_WIDTH, EditAnchor9, EditCropRect, EditFitMode,
     EditResampleFilter, ExtraToolKind, GeminiCorner, GeminiCornerKind, GeminiModeKind, GeminiRemoveMode,
     GeminiWatermarkParams, GeminiWatermarkState, LAMA_APPROX_SIZE_MB, LAMA_MODEL_FILE, LoadStatus, LoadedImage,
     MipLevel, OnnxModelSpec, PadFill, PadMargins, PaddedTileRgba, PlaylistEntry, QuickEditPipeline, QuickEditState,

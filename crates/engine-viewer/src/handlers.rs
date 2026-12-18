@@ -310,6 +310,16 @@ fn file_and_dialog_specs() -> Vec<CommandSpec> {
             undoable: false,
         },
         CommandSpec {
+            id: "viewer.about.open",
+            label: "About Koga Viewer",
+            summary: "Show the build version, license and source repository",
+            params_schema: json!({ "type": "object" }),
+            enabled: always_enabled,
+            run: crate::about::open,
+            journal: false,
+            undoable: false,
+        },
+        CommandSpec {
             id: "viewer.help",
             label: "Help",
             summary: "Open Help dialog describing viewer controls and CLI commands",

@@ -20,6 +20,7 @@ use iced::{
 };
 use koga_viewer_automation::{LiveControlServer, SharedSession};
 use koga_viewer_codecs::ThumbnailCoordinator;
+pub use koga_viewer_engine::BUILD_VERSION;
 use koga_viewer_engine::{
     AppSettings, BgEngineKind, BgPreviewMode, CommandInvocation, CommandSource, ExtraToolKind, LoadStatus,
     QuickEditPipeline, Session, StartupWindowFit, TILE_CONTENT_PX, apply_quick_edit_rgba, choose_lod,

@@ -73,6 +73,7 @@ pub fn build_app_menu(ui: &UiState, has_image: bool) -> Vec<ContextMenuEntry> {
         item("app-trash", tr("viewer.ctx.trash"), "Del", "viewer.trash", has_image),
         ContextMenuEntry::Separator,
         item("app-help", tr("viewer.ctx.help"), "F1", "viewer.help", true),
+        item("app-about", tr("viewer.dialog.about.title"), "", "viewer.about.open", true),
         item("app-settings", tr("viewer.ctx.settings"), "Ctrl+,", "settings.open", true),
     ]
 }

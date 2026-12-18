@@ -18,7 +18,11 @@ On Linux x86_64 with glibc, Bash, curl, GNU tar, coreutils, awk and the dav1d ru
 curl -fsSL https://github.com/tienv2i/koga-viewer/releases/latest/download/install.sh | bash
 ```
 
-Run the same command again to upgrade. Each release's script downloads its matching archive, checks SHA-256 and tests the binary before replacing `~/.local/bin/koga-viewer`. Launch Koga Viewer from the applications menu or run `~/.local/bin/koga-viewer`. The desktop entry and icon use `$XDG_DATA_HOME`, defaulting to `~/.local/share`.
+To upgrade with a saved script (v1.0.3 or newer), run `bash install.sh --update`. It resolves the latest stable GitHub release and reinstalls it without changing your settings. Running the script without arguments installs its pinned release.
+
+Open **Menu → About Koga Viewer** or run `koga-viewer --version` to see the release version and the eight-character Git revision. Builds without Git metadata show the release version alone.
+
+Each release's script downloads its matching archive, checks SHA-256 and tests the binary before replacing `~/.local/bin/koga-viewer`. Launch Koga Viewer from the applications menu or run `~/.local/bin/koga-viewer`. The desktop entry and icon use `$XDG_DATA_HOME`, defaulting to `~/.local/share`.
 
 ## Build, Test, Benchmark & Install
 

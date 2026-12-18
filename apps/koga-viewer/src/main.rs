@@ -6,7 +6,7 @@ use std::time::Instant;
 use clap::Parser;
 
 #[derive(Parser)]
-#[command(name = "koga-viewer", about = "Koga Viewer (iced + wgpu)")]
+#[command(name = "koga-viewer", version = koga_viewer_ui_iced::BUILD_VERSION, about = "Koga Viewer (iced + wgpu)")]
 struct Args {
     /// Optional image file path to open on startup
     file: Option<PathBuf>,
