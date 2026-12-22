@@ -714,6 +714,13 @@ fn cmd_edit_save(s: &mut Session, params: &Value) -> Result<Value> {
     fs::write(&out_path, &bytes)
         .map_err(|e| EngineError::Failed(format!("failed to write `{}`: {e}", out_path.display())))?;
 
+    if fmt != "pdf" {
+        if let Ok(v) = s.slot_mut::<ViewerState>() {
+            v.playlist_epoch = v.playlist_epoch.saturating_add(1);
+        }
+        let _ = crate::handlers::cmd_open_file(s, &json!({ "path": out_path.to_string_lossy() }));
+    }
+
     let msg = {
         let ui = s.slot::<UiState>()?;
         let name = out_path.file_name().and_then(|n| n.to_str()).unwrap_or("image");
@@ -745,6 +752,7 @@ mod tests {
         crate::register(&mut install);
         let mut session = Session::from_install(install);
         if let Ok(v) = session.slot_mut::<ViewerState>() {
+            let generation = v.next_gen();
             v.image = Some(LoadedImage {
                 path: PathBuf::from("test.png"),
                 name: "test.png".to_string(),
@@ -755,7 +763,7 @@ mod tests {
                 overview_height: 100,
                 rgba8: Arc::new(vec![128; 200 * 100 * 4]),
                 pyramid: None,
-                generation: 1,
+                generation,
             });
         }
         session
@@ -805,6 +813,48 @@ mod tests {
         // Source LoadedImage was never mutated!
         let img = s.slot::<ViewerState>()?.image.as_ref().ok_or_else(|| EngineError::Failed("missing".into()))?;
         assert_eq!((img.width, img.height), (200, 100));
+        Ok(())
+    }
+
+    #[test]
+    fn save_after_crop_and_resize_reloads_new_image_and_resets_edit_state() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("koga-viewer-quick-edit-reload-{}", std::process::id()));
+        fs::create_dir_all(&dir).map_err(|e| EngineError::Failed(e.to_string()))?;
+        let crop_out = dir.join("cropped.png");
+        let resize_out = dir.join("resized.png");
+
+        let mut s = test_session();
+        let initial_gen = s.slot::<ViewerState>()?.image.as_ref().map_or(0, |i| i.generation);
+
+        // Crop to 80x60 and save -> reloads 80x60 image and clears QuickEditState
+        s.execute(CommandInvocation::new(
+            "viewer.edit.setCrop",
+            json!({ "x": 10, "y": 20, "width": 80, "height": 60 }),
+        ))?;
+        s.execute(CommandInvocation::new("viewer.edit.save", json!({ "path": crop_out.to_string_lossy() })))?;
+        {
+            let v = s.slot::<ViewerState>()?;
+            let img = v.image.as_ref().ok_or_else(|| EngineError::Failed("missing reloaded image".into()))?;
+            assert_eq!((img.width, img.height), (80, 60));
+            assert_ne!(img.generation, initial_gen);
+            assert_eq!(img.path.file_name(), crop_out.file_name());
+        }
+        assert_eq!(*s.slot::<QuickEditState>()?, QuickEditState::default());
+
+        // Resize to 40x30 and save -> reloads 40x30 image and clears QuickEditState
+        let cropped_gen = s.slot::<ViewerState>()?.image.as_ref().map_or(0, |i| i.generation);
+        s.execute(CommandInvocation::new("viewer.edit.setResize", json!({ "width": 40, "height": 30 })))?;
+        s.execute(CommandInvocation::new("viewer.edit.save", json!({ "path": resize_out.to_string_lossy() })))?;
+        {
+            let v = s.slot::<ViewerState>()?;
+            let img = v.image.as_ref().ok_or_else(|| EngineError::Failed("missing resized image".into()))?;
+            assert_eq!((img.width, img.height), (40, 30));
+            assert_ne!(img.generation, cropped_gen);
+            assert_eq!(img.path.file_name(), resize_out.file_name());
+        }
+        assert_eq!(*s.slot::<QuickEditState>()?, QuickEditState::default());
+
+        let _ = fs::remove_dir_all(&dir);
         Ok(())
     }
 }

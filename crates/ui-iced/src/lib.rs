@@ -319,10 +319,7 @@ impl GuiApp {
             let sc_mods =
                 ShortcutModifiers { command: modifiers.command(), shift: modifiers.shift(), alt: modifiers.alt() };
             let action = resolve_viewer_shortcut(sc_key, sc_mods)?;
-            if !matches!(action, ShortcutAction::DismissOverlayOrFullscreen)
-                && status == event::Status::Captured
-                && sc_key == ShortcutKey::Delete
-            {
+            if !matches!(action, ShortcutAction::DismissOverlayOrFullscreen) && status == event::Status::Captured {
                 return None;
             }
             Some(UiMessage::ShortcutPressed { action, repeat })

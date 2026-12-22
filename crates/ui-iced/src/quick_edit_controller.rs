@@ -704,3 +704,57 @@ fn suggested_save_dialog(path: &std::path::Path, suffix: &str, for_gemini: bool)
     };
     QuickEditAction::OpenSaveCopyDialog { suggested_path: suggested, format: fmt.to_string(), for_gemini }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+
+    use koga_viewer_engine::{CropSpec, LoadedImage};
+
+    use super::*;
+
+    fn loaded_image(width: u32, height: u32, generation: u64) -> LoadedImage {
+        LoadedImage {
+            path: PathBuf::from("sample.png"),
+            name: "sample.png".to_string(),
+            mime_type: "image/png".to_string(),
+            width,
+            height,
+            overview_width: width,
+            overview_height: height,
+            rgba8: Arc::new(vec![128; (width * height * 4) as usize]),
+            pyramid: None,
+            generation,
+        }
+    }
+
+    #[test]
+    fn crop_reload_resets_crop_frame_to_full_new_image() {
+        let mut ctrl = QuickEditController { tab: QuickEditTab::Crop, ..Default::default() };
+        let mut snap = UiSnapshot::default();
+        snap.viewer.extra_tools_open = true;
+        snap.viewer.extra_tool = ExtraToolKind::QuickEdit;
+        snap.viewer.image = Some(loaded_image(200, 100, 1));
+        snap.quick_edit.crop = Some(CropSpec { x: 20, y: 10, width: 80, height: 50 });
+
+        ctrl.sync_into_snapshot(&mut snap);
+        assert_eq!(
+            (snap.crop_form.x, snap.crop_form.y, snap.crop_form.width_px, snap.crop_form.height_px),
+            (20, 10, 80, 50)
+        );
+
+        // Simulate reload after saving the cropped 80x50 image
+        snap.viewer.image = Some(loaded_image(80, 50, 2));
+        snap.quick_edit = QuickEditState::default();
+        ctrl.sync_into_snapshot(&mut snap);
+
+        assert_eq!(snap.edit_tab, QuickEditTab::Crop);
+        assert_eq!(
+            (snap.crop_form.x, snap.crop_form.y, snap.crop_form.width_px, snap.crop_form.height_px),
+            (0, 0, 80, 50)
+        );
+        assert_eq!((snap.resize_form.width_px, snap.resize_form.height_px), (80, 50));
+        assert!(!snap.compare_original);
+    }
+}

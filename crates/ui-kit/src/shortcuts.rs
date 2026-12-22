@@ -80,6 +80,7 @@ pub fn resolve_viewer_shortcut(key: ShortcutKey, mods: ShortcutModifiers) -> Opt
         ShortcutKey::Char('r') if !mods.shift => cmd("key.rotate_right", "viewer.rotate.right"),
         ShortcutKey::Char('l') if !mods.shift => cmd("key.rotate_left", "viewer.rotate.left"),
         ShortcutKey::Char('f') if !mods.shift => cmd("key.filmstrip", "viewer.filmstrip.toggle"),
+        ShortcutKey::Char('e') if !mods.shift => cmd("key.extra_tools", "viewer.extraTools.toggle"),
         _ => None,
     }
 }
@@ -124,6 +125,10 @@ mod tests {
         assert_eq!(
             resolve_viewer_shortcut(ShortcutKey::Char('f'), none),
             cmd("key.filmstrip", "viewer.filmstrip.toggle")
+        );
+        assert_eq!(
+            resolve_viewer_shortcut(ShortcutKey::Char('e'), none),
+            cmd("key.extra_tools", "viewer.extraTools.toggle")
         );
         assert_eq!(resolve_viewer_shortcut(ShortcutKey::F11, none), cmd("key.fullscreen", "viewer.fullscreen.toggle"));
         assert_eq!(resolve_viewer_shortcut(ShortcutKey::Comma, ctrl), cmd("key.settings", "settings.open"));

@@ -47,7 +47,7 @@ pub const VIEWER_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("viewer.ctrl.fullscreen", "Full Screen", "Toàn màn hình"),
     ("viewer.ctrl.fullscreen.tip", "Toggle full screen mode", "Bật/tắt toàn màn hình"),
     ("viewer.ctrl.extra_tools", "Extra Tools", "Công cụ mở rộng"),
-    ("viewer.ctrl.extra_tools.tip", "Toggle Extra Tools sidebar", "Bật/tắt thanh Công cụ mở rộng"),
+    ("viewer.ctrl.extra_tools.tip", "Toggle Extra Tools sidebar (E)", "Bật/tắt thanh Công cụ mở rộng (E)"),
     ("viewer.ctrl.auto_hide", "Auto-hide Toolbars", "Tự ẩn thanh công cụ"),
     (
         "viewer.ctrl.auto_hide.tip",
