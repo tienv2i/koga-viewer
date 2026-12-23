@@ -5,6 +5,7 @@ pub use about::BUILD_VERSION;
 pub mod bg_remove;
 mod controls;
 mod export;
+pub mod extra_tools;
 pub mod gemini;
 mod handlers;
 pub mod i18n;

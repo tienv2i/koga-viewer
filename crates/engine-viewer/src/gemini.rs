@@ -179,7 +179,12 @@ pub struct GeminiWatermarkState {
     pub margin_y: u32,
     pub strength: u8,
     pub mode: GeminiModeKind,
+    #[serde(default)]
     pub show_region: bool,
+    #[serde(skip)]
+    pub saved: bool,
+    #[serde(skip)]
+    pub preview_baked: bool,
 }
 
 const fn default_true() -> bool {
@@ -217,12 +222,34 @@ impl Default for GeminiWatermarkState {
             margin_y: 32,
             strength: 100,
             mode: GeminiModeKind::Auto,
-            show_region: true,
+            show_region: false,
+            saved: false,
+            preview_baked: false,
         }
     }
 }
 
 impl GeminiWatermarkState {
+    pub fn has_custom_params(&self) -> bool {
+        let def = Self::default();
+        self.size_preset != def.size_preset
+            || self.auto_detect != def.auto_detect
+            || self.force != def.force
+            || self.logo_value != def.logo_value
+            || self.alpha_scale_pct != def.alpha_scale_pct
+            || self.offset_x != def.offset_x
+            || self.offset_y != def.offset_y
+            || self.passes != def.passes
+            || self.auto_region != def.auto_region
+            || self.corner != def.corner
+            || self.size_px != def.size_px
+            || self.margin_x != def.margin_x
+            || self.margin_y != def.margin_y
+            || self.strength != def.strength
+            || self.mode != def.mode
+            || self.show_region != def.show_region
+    }
+
     pub const fn to_params(&self) -> GeminiWatermarkParams {
         GeminiWatermarkParams {
             size_preset: self.size_preset.to_codec(),
@@ -425,6 +452,8 @@ fn cmd_gemini_set_params(s: &mut Session, params: &Value) -> Result<Value> {
     let st = s.slot_mut::<GeminiWatermarkState>()?;
     apply_enum_params(st, &p)?;
     apply_scalar_params(st, &p);
+    st.saved = false;
+    st.preview_baked = false;
     Ok(json!({
         "enabled": st.enabled,
         "size_preset": st.size_preset.as_str(),
@@ -435,6 +464,7 @@ fn cmd_gemini_set_params(s: &mut Session, params: &Value) -> Result<Value> {
 
 fn cmd_gemini_reset(s: &mut Session, _: &Value) -> Result<Value> {
     *s.slot_mut::<GeminiWatermarkState>()? = GeminiWatermarkState::default();
+    crate::extra_tools::sync_extra_tool_activation(s);
     Ok(json!({ "reset": true }))
 }
 
@@ -457,7 +487,9 @@ fn cmd_gemini_save(s: &mut Session, params: &Value) -> Result<Value> {
         (img.path.clone(), w, h, rgba)
     };
     let gm_params = s.slot::<GeminiWatermarkState>()?.to_params();
-    let out_path = p.path.filter(|raw| !raw.trim().is_empty()).map_or(src_path, PathBuf::from);
+    let custom_path = p.path.filter(|raw| !raw.trim().is_empty()).map(PathBuf::from);
+    let is_overwrite = custom_path.is_none();
+    let out_path = custom_path.unwrap_or(src_path);
     let fmt = format_from_path(&out_path);
     let quality = p.quality.clamp(1, 100);
     let (out_w, out_h, bytes) = remove_gemini_watermark_and_encode(w, h, rgba, &gm_params, fmt, quality)?;
@@ -469,6 +501,17 @@ fn cmd_gemini_save(s: &mut Session, params: &Value) -> Result<Value> {
     }
     fs::write(&out_path, &bytes)
         .map_err(|e| EngineError::Failed(format!("failed to write `{}`: {e}", out_path.display())))?;
+
+    if let Ok(st) = s.slot_mut::<GeminiWatermarkState>() {
+        st.saved = true;
+    }
+    if is_overwrite && fmt != "pdf" {
+        if let Ok(v) = s.slot_mut::<ViewerState>() {
+            v.playlist_epoch = v.playlist_epoch.saturating_add(1);
+            v.just_saved_tool = Some(crate::state::ExtraToolKind::GeminiLogoRemover);
+        }
+        let _ = crate::handlers::cmd_open_file(s, &json!({ "path": out_path.to_string_lossy() }));
+    }
 
     let msg = {
         let ui = s.slot::<UiState>()?;

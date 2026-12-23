@@ -615,7 +615,7 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
             IconId::Eye,
             Some(snap.ui.tr("viewer.edit.compare")),
             snap.compare_original,
-            enabled && gm.enabled,
+            enabled && gm.enabled && !gm.preview_baked,
             UiMessage::Gemini(GeminiMsg::ToggleCompare),
         ),
         space::horizontal(),
@@ -624,7 +624,7 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
             IconId::RotateReset,
             Some(snap.ui.tr("viewer.edit.reset_all.tip")),
             false,
-            enabled && *gm != Default::default(),
+            enabled && gm.has_custom_params(),
             UiMessage::Gemini(GeminiMsg::Reset),
         ),
     ]
@@ -934,7 +934,7 @@ fn gemini_dewatermark_footer<'a>(
     live_params.margin_y = snap.gemini_draft_my;
     let roi = snap
         .gemini_report
-        .filter(|r| snap.gemini.enabled && (r.applied || r.detected))
+        .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
         .map_or_else(|| koga_viewer_engine::compute_gemini_roi(src_w, src_h, &live_params), |r| r.rect);
 
     let summary =
@@ -947,6 +947,7 @@ fn gemini_dewatermark_footer<'a>(
     .width(Length::Fill);
 
     if snap.gemini.enabled
+        && !snap.gemini.preview_baked
         && let Some(rep) = snap.gemini_report
     {
         let (status_txt, status_col) = if rep.applied {
@@ -960,7 +961,7 @@ fn gemini_dewatermark_footer<'a>(
             .push(text(status_txt).size(tokens.raw.font_size_sm).color(status_col).wrapping(text::Wrapping::None));
     }
 
-    let can_save = enabled && snap.gemini.enabled;
+    let can_save = enabled && snap.gemini.enabled && !snap.gemini.preview_baked;
     let buttons = row![
         standard_action_button(
             tokens,

@@ -258,10 +258,16 @@ fn separated_export_print_dialogs_and_export_file_work_headlessly() -> Result<()
 
 #[test]
 fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("koga_viewer_it_toggles_{}", std::process::id()));
+    let cfg_path = dir.join("settings.json");
+    let _ = std::fs::remove_dir_all(&dir);
+
     let mut session = Session::viewer();
+    attach_storage(&mut session, Some(cfg_path.clone()))?;
     assert!(!session.slot::<UiState>()?.auto_hide_toolbar);
     assert!(session.slot::<UiState>()?.show_viewer_controls);
     assert!(!session.slot::<UiState>()?.show_status_bar);
+    assert!(session.slot::<UiState>()?.anti_aliasing);
 
     let _ =
         session.execute(CommandInvocation::new("ui.control.trigger", json!({ "control_id": "viewer.settings" })))?;
@@ -275,17 +281,36 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     ))?;
     let _ = session
         .execute(CommandInvocation::new("ui.dialog.setField", json!({ "field": "show_status_bar", "value": true })))?;
+    let _ = session
+        .execute(CommandInvocation::new("ui.dialog.setField", json!({ "field": "anti_aliasing", "value": false })))?;
 
     // Live preview applied immediately without confirm
     assert!(session.slot::<UiState>()?.auto_hide_toolbar);
     assert!(!session.slot::<UiState>()?.show_viewer_controls);
     assert!(session.slot::<UiState>()?.show_status_bar);
+    assert!(!session.slot::<UiState>()?.anti_aliasing);
 
-    // Cancel rolls chrome flags back
+    // Cancel rolls chrome and rendering flags back
     let _ = session.execute(CommandInvocation::new("ui.dialog.cancel", json!({})))?;
     assert!(!session.slot::<UiState>()?.auto_hide_toolbar);
     assert!(session.slot::<UiState>()?.show_viewer_controls);
     assert!(!session.slot::<UiState>()?.show_status_bar);
+    assert!(session.slot::<UiState>()?.anti_aliasing);
+
+    // Confirm persists anti_aliasing=false to disk, and toggle command flips it back to true
+    let _ =
+        session.execute(CommandInvocation::new("ui.control.trigger", json!({ "control_id": "viewer.settings" })))?;
+    let _ = session
+        .execute(CommandInvocation::new("ui.dialog.setField", json!({ "field": "anti_aliasing", "value": false })))?;
+    let _ = session.execute(CommandInvocation::new("ui.dialog.pressButton", json!({ "button_id": "confirm" })))?;
+    assert!(!session.slot::<UiState>()?.anti_aliasing);
+    assert!(!AppSettings::load_from(&cfg_path).anti_aliasing);
+
+    let _ = session.execute(CommandInvocation::new("settings.antiAliasing.toggle", json!({})))?;
+    assert!(session.slot::<UiState>()?.anti_aliasing);
+    assert!(AppSettings::load_from(&cfg_path).anti_aliasing);
+
+    let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
 

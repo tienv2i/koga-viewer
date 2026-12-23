@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 use crate::export::{
     cmd_export_dialog, cmd_export_file, cmd_export_preview, cmd_print_dialog, cmd_print_submit, resolve_startup_path,
 };
-use crate::state::{AsyncDecodeHook, ExtraToolKind, LoadStatus, LoadedImage, PlaylistEntry, ViewerState};
+use crate::state::{AsyncDecodeHook, LoadStatus, LoadedImage, PlaylistEntry, ViewerState};
 
 /// Enables non-blocking background decoding for `viewer.openFile` and filmstrip thumbnails.
 pub fn enable_async_decode_with<S>(session: &Arc<Mutex<S>>, wake: Arc<dyn Fn() + Send + Sync>)
@@ -179,19 +179,8 @@ fn commit_async_decode(session: &mut Session, seq: u64, path: &Path, decoded: Re
             }
         }
     }
-    if let Ok(edit) = session.slot_mut::<crate::quick_edit::QuickEditState>() {
-        *edit = crate::quick_edit::QuickEditState::default();
-    }
-    if let Ok(gm) = session.slot_mut::<crate::gemini::GeminiWatermarkState>() {
-        *gm = crate::gemini::GeminiWatermarkState::default();
-    }
-    if let Ok(bg) = session.slot_mut::<crate::bg_remove::BgRemoveState>() {
-        *bg = crate::bg_remove::BgRemoveState::default();
-    }
-    if let Ok(wm) = session.slot_mut::<crate::watermark::WatermarkState>() {
-        *wm = crate::watermark::WatermarkState::default();
-    }
-    session.clear_history();
+    crate::extra_tools::reset_extra_tool_states(session);
+    crate::extra_tools::sync_extra_tool_activation(session);
     if let Ok(ui) = session.slot_mut::<UiState>() {
         ui.revision = ui.revision.saturating_add(1);
     }
@@ -237,9 +226,21 @@ fn file_and_dialog_specs() -> Vec<CommandSpec> {
             id: "viewer.openRequest",
             label: "Open",
             summary: "Request opening an image via file picker (GUI) or open dialog",
-            params_schema: json!({ "type": "object" }),
+            params_schema: json!({ "type": "object", "properties": { "force": { "type": "boolean" } } }),
             enabled: always_enabled,
-            run: |s, _| {
+            run: |s, params| {
+                #[derive(Deserialize, Default)]
+                struct P {
+                    #[serde(default)]
+                    force: bool,
+                }
+                let p: P = parse_params("viewer.openRequest", params)?;
+                if !p.force
+                    && let Some(prompted) =
+                        crate::extra_tools::prompt_unsaved_if_needed(s, "viewer.openRequest", json!({ "force": true }))?
+                {
+                    return Ok(prompted);
+                }
                 let seq = {
                     let v = s.slot_mut::<ViewerState>()?;
                     v.open_request_seq = v.open_request_seq.saturating_add(1);
@@ -454,9 +455,23 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
             id: "viewer.nav.prev",
             label: "Prev",
             summary: "Open previous image in folder",
-            params_schema: json!({ "type": "object" }),
+            params_schema: json!({ "type": "object", "properties": { "force": { "type": "boolean" } } }),
             enabled: has_playlist_nav,
-            run: |s, _| step_playlist(s, -1),
+            run: |s, params| {
+                #[derive(Deserialize, Default)]
+                struct P {
+                    #[serde(default)]
+                    force: bool,
+                }
+                let p: P = parse_params("viewer.nav.prev", params)?;
+                if !p.force
+                    && let Some(prompted) =
+                        crate::extra_tools::prompt_unsaved_if_needed(s, "viewer.nav.prev", json!({ "force": true }))?
+                {
+                    return Ok(prompted);
+                }
+                step_playlist(s, -1)
+            },
             journal: true,
             undoable: false,
         },
@@ -464,9 +479,23 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
             id: "viewer.nav.next",
             label: "Next",
             summary: "Open next image in folder",
-            params_schema: json!({ "type": "object" }),
+            params_schema: json!({ "type": "object", "properties": { "force": { "type": "boolean" } } }),
             enabled: has_playlist_nav,
-            run: |s, _| step_playlist(s, 1),
+            run: |s, params| {
+                #[derive(Deserialize, Default)]
+                struct P {
+                    #[serde(default)]
+                    force: bool,
+                }
+                let p: P = parse_params("viewer.nav.next", params)?;
+                if !p.force
+                    && let Some(prompted) =
+                        crate::extra_tools::prompt_unsaved_if_needed(s, "viewer.nav.next", json!({ "force": true }))?
+                {
+                    return Ok(prompted);
+                }
+                step_playlist(s, 1)
+            },
             journal: true,
             undoable: false,
         },
@@ -474,7 +503,11 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
             id: "viewer.nav.select",
             label: "Select Playlist Image",
             summary: "Open image at playlist index",
-            params_schema: json!({ "type": "object", "required": ["index"], "properties": { "index": { "type": "integer" } } }),
+            params_schema: json!({
+                "type": "object",
+                "required": ["index"],
+                "properties": { "index": { "type": "integer" }, "force": { "type": "boolean" } }
+            }),
             enabled: has_image,
             run: cmd_nav_select,
             journal: true,
@@ -569,13 +602,9 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
             id: "viewer.extraTools.toggle",
             label: "Extra Tools",
             summary: "Toggle right-hand Extra Tools sidebar visibility",
-            params_schema: json!({ "type": "object" }),
+            params_schema: json!({ "type": "object", "properties": { "force": { "type": "boolean" } } }),
             enabled: always_enabled,
-            run: |s, _| {
-                let v = s.slot_mut::<ViewerState>()?;
-                v.extra_tools_open = !v.extra_tools_open;
-                Ok(json!({ "extra_tools_open": v.extra_tools_open }))
-            },
+            run: crate::extra_tools::cmd_extra_tools_toggle,
             journal: true,
             undoable: false,
         },
@@ -590,24 +619,30 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
                     "tool": {
                         "type": "string",
                         "enum": ["quick_edit", "ai_bg_remover", "ai_watermark_remover", "gemini_logo_remover"]
-                    }
+                    },
+                    "force": { "type": "boolean" }
                 }
             }),
             enabled: always_enabled,
-            run: |s, params| {
-                #[derive(Deserialize)]
-                struct P {
-                    tool: String,
+            run: crate::extra_tools::cmd_extra_tools_select,
+            journal: true,
+            undoable: false,
+        },
+        CommandSpec {
+            id: "viewer.extraTools.resolveUnsaved",
+            label: "Resolve Unsaved Extra Tool Changes",
+            summary: "Save or discard unsaved Extra Tool changes and continue the pending action",
+            params_schema: json!({
+                "type": "object",
+                "required": ["action", "next_command"],
+                "properties": {
+                    "action": { "type": "string", "enum": ["save", "discard"] },
+                    "next_command": { "type": "string" },
+                    "next_params": { "type": "object" }
                 }
-                let p: P = parse_params("viewer.extraTools.select", params)?;
-                let tool = ExtraToolKind::from_id(&p.tool).ok_or_else(|| EngineError::InvalidParams {
-                    command: "viewer.extraTools.select".to_string(),
-                    message: format!("unknown extra tool `{}`", p.tool),
-                })?;
-                let v = s.slot_mut::<ViewerState>()?;
-                v.extra_tool = tool;
-                Ok(json!({ "extra_tool": tool.as_str() }))
-            },
+            }),
+            enabled: always_enabled,
+            run: crate::extra_tools::cmd_resolve_unsaved,
             journal: true,
             undoable: false,
         },
@@ -725,19 +760,8 @@ pub(crate) fn cmd_open_file(s: &mut Session, params: &Value) -> Result<Value> {
         v.rotation_deg = 0.0;
         generation
     };
-    if let Ok(edit) = s.slot_mut::<crate::quick_edit::QuickEditState>() {
-        *edit = crate::quick_edit::QuickEditState::default();
-    }
-    if let Ok(gm) = s.slot_mut::<crate::gemini::GeminiWatermarkState>() {
-        *gm = crate::gemini::GeminiWatermarkState::default();
-    }
-    if let Ok(bg) = s.slot_mut::<crate::bg_remove::BgRemoveState>() {
-        *bg = crate::bg_remove::BgRemoveState::default();
-    }
-    if let Ok(wm) = s.slot_mut::<crate::watermark::WatermarkState>() {
-        *wm = crate::watermark::WatermarkState::default();
-    }
-    s.clear_history();
+    crate::extra_tools::reset_extra_tool_states(s);
+    crate::extra_tools::sync_extra_tool_activation(s);
 
     Ok(json!({
         "name": name,
@@ -806,8 +830,19 @@ fn cmd_nav_select(s: &mut Session, params: &Value) -> Result<Value> {
     #[derive(Deserialize)]
     struct P {
         index: usize,
+        #[serde(default)]
+        force: bool,
     }
     let p: P = parse_params("viewer.nav.select", params)?;
+    if !p.force
+        && let Some(prompted) = crate::extra_tools::prompt_unsaved_if_needed(
+            s,
+            "viewer.nav.select",
+            json!({ "index": p.index, "force": true }),
+        )?
+    {
+        return Ok(prompted);
+    }
     let path = {
         let v = s.slot::<ViewerState>()?;
         v.playlist

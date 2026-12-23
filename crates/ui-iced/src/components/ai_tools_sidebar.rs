@@ -64,7 +64,7 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             IconId::Eye,
             Some(snap.ui.tr("viewer.edit.compare")),
             snap.compare_original,
-            enabled && bg.enabled,
+            enabled && bg.enabled && !bg.preview_baked && (bg.engine != BgEngineKind::Onnx || snap.bg_model_downloaded),
             UiMessage::BgRemove(BgRemoveMsg::ToggleCompare),
         ),
         space::horizontal(),
@@ -73,7 +73,7 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             IconId::RotateReset,
             Some(snap.ui.tr("viewer.edit.reset_all.tip")),
             false,
-            enabled && *bg != Default::default(),
+            enabled && bg.has_custom_params(),
             UiMessage::BgRemove(BgRemoveMsg::Reset),
         ),
     ]
@@ -409,7 +409,7 @@ pub fn bg_remove_footer<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: 
     .width(Length::Fill);
 
     let onnx_ready = snap.bg_remove.engine != BgEngineKind::Onnx || snap.bg_model_downloaded;
-    let can_save = enabled && snap.bg_remove.enabled && onnx_ready;
+    let can_save = enabled && snap.bg_remove.enabled && onnx_ready && !snap.bg_remove.preview_baked;
     let buttons = row![
         standard_action_button(
             tokens,
@@ -456,7 +456,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             IconId::Eye,
             Some(snap.ui.tr("viewer.edit.compare")),
             snap.compare_original,
-            enabled && wm.enabled && !wm.regions.is_empty(),
+            enabled && wm.enabled && !wm.preview_baked && !wm.regions.is_empty(),
             UiMessage::Watermark(WatermarkMsg::ToggleCompare),
         ),
         space::horizontal(),
@@ -465,7 +465,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             IconId::RotateReset,
             Some(snap.ui.tr("viewer.edit.reset_all.tip")),
             false,
-            enabled && *wm != Default::default(),
+            enabled && wm.has_custom_params(),
             UiMessage::Watermark(WatermarkMsg::Reset),
         ),
     ]

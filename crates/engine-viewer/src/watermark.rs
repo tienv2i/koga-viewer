@@ -124,6 +124,10 @@ pub struct WatermarkState {
     pub feather_px: u8,
     pub sensitivity: u8,
     pub show_boxes: bool,
+    #[serde(skip)]
+    pub saved: bool,
+    #[serde(skip)]
+    pub preview_baked: bool,
 }
 
 impl Default for WatermarkState {
@@ -137,11 +141,23 @@ impl Default for WatermarkState {
             feather_px: 4,
             sensitivity: 55,
             show_boxes: true,
+            saved: false,
+            preview_baked: false,
         }
     }
 }
 
 impl WatermarkState {
+    pub fn has_custom_params(&self) -> bool {
+        let def = Self::default();
+        !self.regions.is_empty()
+            || self.method != def.method
+            || self.strength != def.strength
+            || self.feather_px != def.feather_px
+            || self.sensitivity != def.sensitivity
+            || self.show_boxes != def.show_boxes
+    }
+
     pub fn to_params(&self) -> WatermarkRemoveParams {
         WatermarkRemoveParams {
             regions: self.regions.iter().copied().map(WatermarkRegion::from).collect(),
@@ -289,6 +305,8 @@ fn cmd_wm_set_params(s: &mut Session, params: &Value) -> Result<Value> {
     if let Some(v) = p.show_boxes {
         st.show_boxes = v;
     }
+    st.saved = false;
+    st.preview_baked = false;
     Ok(json!({ "enabled": st.enabled, "count": st.regions.len() }))
 }
 
@@ -323,6 +341,8 @@ fn cmd_wm_add_region(s: &mut Session, params: &Value) -> Result<Value> {
     let idx = st.regions.len() - 1;
     st.selected_index = Some(idx);
     st.enabled = true;
+    st.saved = false;
+    st.preview_baked = false;
     Ok(json!({ "index": idx, "count": st.regions.len() }))
 }
 
@@ -367,6 +387,8 @@ fn cmd_wm_update_region(s: &mut Session, params: &Value) -> Result<Value> {
         })?;
     }
     st.selected_index = Some(p.index);
+    st.saved = false;
+    st.preview_baked = false;
     Ok(json!({ "index": p.index, "region": *reg }))
 }
 
@@ -385,6 +407,8 @@ fn cmd_wm_remove_region(s: &mut Session, params: &Value) -> Result<Value> {
     }
     st.regions.remove(p.index);
     st.selected_index = if st.regions.is_empty() { None } else { Some(p.index.min(st.regions.len() - 1)) };
+    st.saved = false;
+    st.preview_baked = false;
     Ok(json!({ "count": st.regions.len() }))
 }
 
@@ -392,11 +416,14 @@ fn cmd_wm_clear_regions(s: &mut Session, _: &Value) -> Result<Value> {
     let st = s.slot_mut::<WatermarkState>()?;
     st.regions.clear();
     st.selected_index = None;
+    st.saved = false;
+    st.preview_baked = false;
     Ok(json!({ "count": 0 }))
 }
 
 fn cmd_wm_reset(s: &mut Session, _: &Value) -> Result<Value> {
     *s.slot_mut::<WatermarkState>()? = WatermarkState::default();
+    crate::extra_tools::sync_extra_tool_activation(s);
     Ok(json!({ "reset": true }))
 }
 
@@ -419,7 +446,9 @@ fn cmd_wm_save(s: &mut Session, params: &Value) -> Result<Value> {
         (img.path.clone(), w, h, rgba)
     };
     let wm_params = s.slot::<WatermarkState>()?.to_params();
-    let out_path = p.path.filter(|raw| !raw.trim().is_empty()).map_or(src_path, PathBuf::from);
+    let custom_path = p.path.filter(|raw| !raw.trim().is_empty()).map(PathBuf::from);
+    let is_overwrite = custom_path.is_none();
+    let out_path = custom_path.unwrap_or(src_path);
     let fmt = format_from_path(&out_path);
     let quality = p.quality.clamp(1, 100);
     let (out_w, out_h, bytes) = remove_watermarks_and_encode(w, h, rgba, &wm_params, fmt, quality)?;
@@ -431,6 +460,17 @@ fn cmd_wm_save(s: &mut Session, params: &Value) -> Result<Value> {
     }
     fs::write(&out_path, &bytes)
         .map_err(|e| EngineError::Failed(format!("failed to write `{}`: {e}", out_path.display())))?;
+
+    if let Ok(st) = s.slot_mut::<WatermarkState>() {
+        st.saved = true;
+    }
+    if is_overwrite && fmt != "pdf" {
+        if let Ok(v) = s.slot_mut::<ViewerState>() {
+            v.playlist_epoch = v.playlist_epoch.saturating_add(1);
+            v.just_saved_tool = Some(crate::state::ExtraToolKind::AiWatermarkRemover);
+        }
+        let _ = crate::handlers::cmd_open_file(s, &json!({ "path": out_path.to_string_lossy() }));
+    }
 
     let msg = {
         let ui = s.slot::<UiState>()?;

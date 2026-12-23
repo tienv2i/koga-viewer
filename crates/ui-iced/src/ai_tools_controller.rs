@@ -208,7 +208,11 @@ impl AiToolsController {
             self.bg_preview = None;
             return;
         };
-        if !bg.enabled {
+        if !viewer.extra_tools_open
+            || viewer.extra_tool != ExtraToolKind::AiBackgroundRemover
+            || !bg.enabled
+            || bg.preview_baked
+        {
             self.bg_key = None;
             self.bg_preview = None;
             self.bg_error = None;
@@ -252,7 +256,12 @@ impl AiToolsController {
             self.wm_preview = None;
             return;
         };
-        if !wm.enabled || self.wm_draft_regions.is_empty() {
+        if !viewer.extra_tools_open
+            || viewer.extra_tool != ExtraToolKind::AiWatermarkRemover
+            || !wm.enabled
+            || wm.preview_baked
+            || self.wm_draft_regions.is_empty()
+        {
             self.wm_key = None;
             self.wm_preview = None;
             self.wm_error = None;

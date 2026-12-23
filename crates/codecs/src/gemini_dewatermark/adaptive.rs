@@ -1,8 +1,11 @@
 use super::{
     EditCropRect, GeminiWatermarkParams,
-    resized::{build_gemini_star_alpha, sobel_xy},
+    inpaint::solve_harmonic_sor,
+    resized::{build_gemini_star_alpha, sobel_xy, star_signed_distance},
 };
-/// Applies adaptive Reverse Alpha Blending (`orig = (px - α·logo) / (1 - α)`) inside `roi`.
+
+/// Applies adaptive Reverse Alpha Blending (`orig = (px - α·logo) / (1 - α)`) inside `roi`,
+/// followed by harmonic inpainting on the thin perimeter ring to erase JPEG/resize halos.
 pub(super) fn apply_reverse_alpha(
     width: u32,
     height: u32,
@@ -21,6 +24,17 @@ pub(super) fn apply_reverse_alpha(
     let strength = f32::from(params.strength.min(100)) / 100.0;
     let passes = params.passes.clamp(1, 3);
 
+    let pad = 5u32;
+    let bx0 = roi.x.saturating_sub(pad);
+    let by0 = roi.y.saturating_sub(pad);
+    let bx1 = (roi.x + sz as u32 + pad).min(width);
+    let by1 = (roi.y + sz as u32 + pad).min(height);
+    let pw = (bx1 - bx0) as usize;
+    let ph = (by1 - by0) as usize;
+    let ox = (roi.x - bx0) as usize;
+    let oy = (roi.y - by0) as usize;
+    let signed = build_padded_signed_distance(sz, ox, oy, pw, ph);
+
     for _ in 0..passes {
         let mut patch_rgb = vec![[0.0f32; 3]; sz * sz];
         for y in 0..sz {
@@ -32,39 +46,127 @@ pub(super) fn apply_reverse_alpha(
             }
         }
 
-        // Solve opacity multiplier k that zeroes the residual gradient dot-product with the star template.
         let best_k = solve_optimal_alpha_scale(&patch_rgb, &a_base, &tx, &ty, sz, logo_val) * alpha_mul;
+        let mut padded = read_padded_patch(width, rgba, bx0, by0, pw, ph);
+        let original = padded.clone();
 
-        let mut recovered = vec![[0.0f32; 3]; sz * sz];
-        let mut eff_alpha = vec![0.0f32; sz * sz];
-        for i in 0..(sz * sz) {
-            let a = (a_base[i] * best_k).clamp(0.0, 0.85);
-            eff_alpha[i] = a;
-            if a < 0.008 {
-                recovered[i] = patch_rgb[i];
-            } else {
-                let inv = 1.0 / (1.0 - a);
+        apply_interior_reverse_alpha(&mut padded, &signed, best_k, logo_val);
+        median_denoise_interior(&mut padded, &signed, pw, ph);
+        inpaint_perimeter_ring(&mut padded, &original, &signed, sz, pw, ph);
+
+        for ly in 1..ph.saturating_sub(1) {
+            let gy = by0 as usize + ly;
+            for lx in 1..pw.saturating_sub(1) {
+                let i = ly * pw + lx;
+                if signed[i] < -4.5 {
+                    continue;
+                }
+                let gx = bx0 as usize + lx;
+                let idx = (gy * width as usize + gx) * 4;
                 for c in 0..3 {
-                    let rec = ((patch_rgb[i][c] - a * logo_val) * inv).clamp(0.0, 255.0);
-                    recovered[i][c] = patch_rgb[i][c] * (1.0 - strength) + rec * strength;
+                    let blended = original[i][c] * (1.0 - strength) + padded[i][c] * strength;
+                    rgba[idx + c] = blended.round().clamp(0.0, 255.0) as u8;
                 }
             }
         }
+    }
+}
 
-        // Gentle 1px de-ringing blend strictly on the thin anti-aliased star perimeter (erases JPEG halos).
-        let smoothed = smooth_perimeter_ring(&recovered, &eff_alpha, sz);
-        for y in 0..sz {
-            let gy = roi.y as usize + y;
-            for x in 0..sz {
-                let gx = roi.x as usize + x;
-                let idx = (gy * width as usize + gx) * 4;
-                let px = smoothed[y * sz + x];
-                rgba[idx] = px[0].round().clamp(0.0, 255.0) as u8;
-                rgba[idx + 1] = px[1].round().clamp(0.0, 255.0) as u8;
-                rgba[idx + 2] = px[2].round().clamp(0.0, 255.0) as u8;
+fn read_padded_patch(width: u32, rgba: &[u8], bx0: u32, by0: u32, pw: usize, ph: usize) -> Vec<[f32; 3]> {
+    let mut out = vec![[0.0f32; 3]; pw * ph];
+    for ly in 0..ph {
+        let gy = by0 as usize + ly;
+        for lx in 0..pw {
+            let gx = bx0 as usize + lx;
+            let idx = (gy * width as usize + gx) * 4;
+            out[ly * pw + lx] = [f32::from(rgba[idx]), f32::from(rgba[idx + 1]), f32::from(rgba[idx + 2])];
+        }
+    }
+    out
+}
+
+fn build_padded_signed_distance(sz: usize, ox: usize, oy: usize, pw: usize, ph: usize) -> Vec<f32> {
+    let half = (sz as f32 * 0.5).max(1.0);
+    let mut signed = vec![-10.0f32; pw * ph];
+    for ly in 0..ph {
+        for lx in 0..pw {
+            signed[ly * pw + lx] = star_signed_distance(lx as f32 - ox as f32 + 0.5, ly as f32 - oy as f32 + 0.5, half);
+        }
+    }
+    signed
+}
+
+fn apply_interior_reverse_alpha(padded: &mut [[f32; 3]], signed: &[f32], best_k: f32, logo_val: f32) {
+    for (px, &sd) in padded.iter_mut().zip(signed.iter()) {
+        if sd <= 0.0 {
+            continue;
+        }
+        let a = ((sd + 0.5).clamp(0.0, 1.0) * 0.505 * best_k).clamp(0.0, 0.85);
+        if a < 0.008 {
+            continue;
+        }
+        let inv = 1.0 / (1.0 - a);
+        for c in px.iter_mut() {
+            *c = ((*c - a * logo_val) * inv).clamp(0.0, 255.0);
+        }
+    }
+}
+
+/// Applies a 3×3 median filter strictly inside the reverse-alpha interior to damp JPEG chroma noise
+/// without blurring sharp structural edges.
+fn median_denoise_interior(padded: &mut [[f32; 3]], signed: &[f32], pw: usize, ph: usize) {
+    let src = padded.to_vec();
+    for ly in 1..ph.saturating_sub(1) {
+        for lx in 1..pw.saturating_sub(1) {
+            let i = ly * pw + lx;
+            if signed[i] <= 2.0 {
+                continue;
+            }
+            for c in 0..3 {
+                let mut vals = [
+                    src[(ly - 1) * pw + (lx - 1)][c],
+                    src[(ly - 1) * pw + lx][c],
+                    src[(ly - 1) * pw + (lx + 1)][c],
+                    src[ly * pw + (lx - 1)][c],
+                    src[i][c],
+                    src[ly * pw + (lx + 1)][c],
+                    src[(ly + 1) * pw + (lx - 1)][c],
+                    src[(ly + 1) * pw + lx][c],
+                    src[(ly + 1) * pw + (lx + 1)][c],
+                ];
+                vals.sort_by(f32::total_cmp);
+                padded[i][c] = vals[4];
             }
         }
     }
+}
+
+/// Harmonically inpaints the thin perimeter ring (`-ring_out..=ring_in`) bridging the clean exterior
+/// and the reverse-alpha interior to eliminate JPEG chroma halos and curve mismatch outlines.
+fn inpaint_perimeter_ring(
+    padded: &mut [[f32; 3]],
+    original: &[[f32; 3]],
+    signed: &[f32],
+    sz: usize,
+    pw: usize,
+    ph: usize,
+) {
+    let ring_out = (sz as f32 * 0.10).clamp(1.5, 4.0);
+    let ring_in = (sz as f32 * 0.08).clamp(1.0, 3.0);
+    let mut ring_mask = vec![0.0f32; pw * ph];
+    for ly in 1..ph.saturating_sub(1) {
+        for lx in 1..pw.saturating_sub(1) {
+            let i = ly * pw + lx;
+            let sd = signed[i];
+            if sd >= -ring_out && sd <= ring_in {
+                ring_mask[i] = 1.0;
+                for c in 0..3 {
+                    padded[i][c] = 0.5 * (original[ly * pw][c] + original[ly * pw + (pw - 1)][c]);
+                }
+            }
+        }
+    }
+    solve_harmonic_sor(padded, &ring_mask, pw, ph, 96);
 }
 
 fn solve_optimal_alpha_scale(
@@ -106,52 +208,4 @@ fn solve_optimal_alpha_scale(
         }
     }
     best_k
-}
-
-fn smooth_perimeter_ring(recovered: &[[f32; 3]], alpha: &[f32], sz: usize) -> Vec<[f32; 3]> {
-    let mut cur = recovered.to_vec();
-    let is_seam = |idx: usize| alpha[idx] > 0.004 && alpha[idx] < 0.38;
-    for _ in 0..2 {
-        let mut next = cur.clone();
-        for y in 1..(sz - 1) {
-            for x in 1..(sz - 1) {
-                let i = y * sz + x;
-                let on_seam = is_seam(i)
-                    || (alpha[i] <= 0.004
-                        && (alpha[i - 1] > 0.08
-                            || alpha[i + 1] > 0.08
-                            || alpha[i - sz] > 0.08
-                            || alpha[i + sz] > 0.08));
-                if !on_seam {
-                    continue;
-                }
-                let mut acc = [0.0f32; 3];
-                let mut wsum = 0.0f32;
-                for dy in -1i32..=1 {
-                    for dx in -1i32..=1 {
-                        if dx == 0 && dy == 0 {
-                            continue;
-                        }
-                        let nx = (x as i32 + dx) as usize;
-                        let ny = (y as i32 + dy) as usize;
-                        let ni = ny * sz + nx;
-                        if !is_seam(ni) {
-                            let w = if dx == 0 || dy == 0 { 1.0 } else { 0.7 };
-                            for c in 0..3 {
-                                acc[c] += cur[ni][c] * w;
-                            }
-                            wsum += w;
-                        }
-                    }
-                }
-                if wsum > 0.0 {
-                    for c in 0..3 {
-                        next[i][c] = cur[i][c] * 0.10 + (acc[c] / wsum) * 0.90;
-                    }
-                }
-            }
-        }
-        cur = next;
-    }
-    cur
 }

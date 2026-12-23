@@ -287,6 +287,11 @@ impl QuickEditController {
             self.preview_handle = None;
             return;
         };
+        if !viewer.extra_tools_open || viewer.extra_tool != ExtraToolKind::QuickEdit {
+            self.preview_key = None;
+            self.preview_handle = None;
+            return;
+        }
         let show_uncropped = self.tab == QuickEditTab::Crop;
         let dirty = edit.is_dirty(img.width, img.height);
         if !dirty {
@@ -364,7 +369,11 @@ impl QuickEditController {
             self.gemini_report = None;
             return;
         };
-        if !gm.enabled {
+        if !viewer.extra_tools_open
+            || viewer.extra_tool != ExtraToolKind::GeminiLogoRemover
+            || !gm.enabled
+            || gm.preview_baked
+        {
             self.gemini_key = None;
             self.gemini_preview_handle = None;
             self.gemini_report = None;

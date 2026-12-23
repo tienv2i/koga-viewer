@@ -205,6 +205,21 @@ pub fn compute_gemini_roi(img_w: u32, img_h: u32, params: &GeminiWatermarkParams
     compute_corner_roi(iw, ih, params.corner, raw_size, raw_mx, raw_my, (params.offset_x, params.offset_y))
 }
 
+fn shift_detected_roi(found: EditCropRect, width: u32, height: u32, params: &GeminiWatermarkParams) -> EditCropRect {
+    let max_x = width.saturating_sub(found.width) as i32;
+    let max_y = height.saturating_sub(found.height) as i32;
+    clamp_crop_rect(
+        EditCropRect {
+            x: (found.x as i32 + params.offset_x).clamp(0, max_x) as u32,
+            y: (found.y as i32 + params.offset_y).clamp(0, max_y) as u32,
+            width: found.width,
+            height: found.height,
+        },
+        width,
+        height,
+    )
+}
+
 /// Removes the Gemini corner sparkle watermark from an RGBA8 buffer, returning `(cleaned, report)`.
 pub fn remove_gemini_watermark_with_report(
     width: u32,
@@ -240,18 +255,7 @@ pub fn remove_gemini_watermark_with_report(
         // Multi-scale fallback for resized images (Auto preset) or custom non-48/96 manual ROIs.
         if params.auto_region && params.size_preset == GeminiSizePreset::Auto {
             if let Some(found) = resized::detect_gemini_roi(width, height, &rgba, params.corner) {
-                let max_x = width.saturating_sub(found.width) as i32;
-                let max_y = height.saturating_sub(found.height) as i32;
-                let shifted = clamp_crop_rect(
-                    EditCropRect {
-                        x: (found.x as i32 + params.offset_x).clamp(0, max_x) as u32,
-                        y: (found.y as i32 + params.offset_y).clamp(0, max_y) as u32,
-                        width: found.width,
-                        height: found.height,
-                    },
-                    width,
-                    height,
-                );
+                let shifted = shift_detected_roi(found, width, height, params);
                 adaptive::apply_reverse_alpha(width, height, &mut rgba, shifted, params);
                 report.detected = true;
                 report.applied = true;
@@ -265,9 +269,19 @@ pub fn remove_gemini_watermark_with_report(
         return Ok((rgba, report));
     }
 
-    inpaint::apply_harmonic_inpaint(width, height, &mut rgba, nominal_roi, params.strength);
+    let inpaint_roi = if params.auto_region && params.size_preset == GeminiSizePreset::Auto {
+        if let Some(found) = resized::detect_gemini_roi(width, height, &rgba, params.corner) {
+            report.detected = true;
+            shift_detected_roi(found, width, height, params)
+        } else {
+            nominal_roi
+        }
+    } else {
+        nominal_roi
+    };
+    inpaint::apply_harmonic_inpaint(width, height, &mut rgba, inpaint_roi, params.strength);
     report.applied = true;
-    report.rect = nominal_roi;
+    report.rect = inpaint_roi;
     Ok((rgba, report))
 }
 
@@ -488,6 +502,78 @@ mod tests {
             let err = (i16::from(cleaned[check_idx + c]) - i16::from(bg[c])).abs();
             assert!(err <= 6, "channel {c} residual error too high: {err}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn inpaint_mode_auto_detects_resized_sparkle() -> Result<()> {
+        let (w, h) = (300u32, 300u32);
+        let bg = [160u8, 112, 80, 255];
+        let mut rgba = bg.repeat((w * h) as usize);
+        let sz = 41usize;
+        let ox = w as usize - sz - 28;
+        let oy = h as usize - sz - 28;
+        let alpha = resized::build_gemini_star_alpha(sz);
+        for y in 0..sz {
+            for x in 0..sz {
+                let a = alpha[y * sz + x];
+                if a > 0.001 {
+                    let idx = ((oy + y) * w as usize + (ox + x)) * 4;
+                    for c in 0..3 {
+                        rgba[idx + c] = (f32::from(bg[c]) * (1.0 - a) + 255.0 * a).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+
+        let params = GeminiWatermarkParams { mode: GeminiRemoveMode::Inpaint, ..Default::default() };
+        let (cleaned, report) = remove_gemini_watermark_with_report(w, h, rgba, &params)?;
+        assert!(report.detected && report.applied);
+        assert!(report.rect.width.abs_diff(41) <= 3, "got width {}", report.rect.width);
+        let center_idx = ((oy + sz / 2) * w as usize + (ox + sz / 2)) * 4;
+        for c in 0..3 {
+            let err = (i16::from(cleaned[center_idx + c]) - i16::from(bg[c])).abs();
+            assert!(err <= 4, "channel {c} residual error too high: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn adaptive_reverse_alpha_erases_resized_perimeter_halo() -> Result<()> {
+        let (w, h) = (300u32, 300u32);
+        let bg = [160u8, 112, 80, 255];
+        let mut rgba = bg.repeat((w * h) as usize);
+        // Stamp a 41x41 sparkle at margin 28 and perturb the 1px outer border to simulate JPEG halo
+        let sz = 41usize;
+        let ox = w as usize - sz - 28;
+        let oy = h as usize - sz - 28;
+        let alpha = resized::build_gemini_star_alpha(sz);
+        for y in 0..sz {
+            for x in 0..sz {
+                let a = alpha[y * sz + x];
+                let idx = ((oy + y) * w as usize + (ox + x)) * 4;
+                if a > 0.001 {
+                    let halo = if a < 0.35 { 18.0 } else { 0.0 };
+                    for c in 0..3 {
+                        rgba[idx + c] =
+                            (f32::from(bg[c]) * (1.0 - a) + 255.0 * a + halo).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+
+        let (cleaned, report) = remove_gemini_watermark_with_report(w, h, rgba, &GeminiWatermarkParams::default())?;
+        assert!(report.detected && report.applied);
+        let mut max_err = 0i16;
+        for y in (oy - 3)..(oy + sz + 3) {
+            for x in (ox - 3)..(ox + sz + 3) {
+                let idx = (y * w as usize + x) * 4;
+                for c in 0..3 {
+                    max_err = max_err.max((i16::from(cleaned[idx + c]) - i16::from(bg[c])).abs());
+                }
+            }
+        }
+        assert!(max_err <= 8, "perimeter halo residual error too high: {max_err}");
         Ok(())
     }
 }

@@ -27,55 +27,62 @@ pub struct ImageStage {
     pub pan: [f32; 2],
     pub rad: f32,
     pub tiles: Vec<TileQuad>,
+    pub anti_aliasing: bool,
 }
 
-fn draw_tiles_and_overview<Renderer>(
-    renderer: &mut Renderer,
-    overview: &Handle,
-    tiles: &[TileQuad],
-    rad: f32,
-    bounds: Rectangle,
-    ov_bounds: Rectangle,
-    clip: Rectangle,
-) where
-    Renderer: ImageRenderer<Handle = Handle> + CoreRenderer,
-{
-    renderer.draw_image(
-        RenderImage {
-            handle: overview.clone(),
-            border_radius: Default::default(),
-            filter_method: image::FilterMethod::Linear,
-            rotation: Radians(rad),
-            opacity: 1.0,
-            snap: true,
-        },
-        ov_bounds,
-        clip,
-    );
-    for tile in tiles {
-        let tb = Rectangle::new(
-            Point::new(bounds.x + tile.rel_x, bounds.y + tile.rel_y),
-            Size::new(tile.width, tile.height),
-        );
-        if tb.x + tb.width < clip.x - 64.0
-            || tb.y + tb.height < clip.y - 64.0
-            || tb.x > clip.x + clip.width + 64.0
-            || tb.y > clip.y + clip.height + 64.0
-        {
-            continue;
-        }
+/// Resolves GPU texture sampling filter from the user's anti-aliasing preference.
+pub const fn filter_method(anti_aliasing: bool) -> image::FilterMethod {
+    if anti_aliasing { image::FilterMethod::Linear } else { image::FilterMethod::Nearest }
+}
+
+impl ImageStage {
+    fn draw_tiles_and_overview<Renderer>(
+        &self,
+        renderer: &mut Renderer,
+        bounds: Rectangle,
+        ov_bounds: Rectangle,
+        clip: Rectangle,
+    ) where
+        Renderer: ImageRenderer<Handle = Handle> + CoreRenderer,
+    {
+        let filter = filter_method(self.anti_aliasing);
         renderer.draw_image(
             RenderImage {
-                handle: tile.handle.clone(),
+                handle: self.overview.clone(),
                 border_radius: Default::default(),
-                filter_method: image::FilterMethod::Linear,
-                rotation: Radians(rad),
+                filter_method: filter,
+                rotation: Radians(self.rad),
                 opacity: 1.0,
                 snap: true,
             },
-            tb,
+            ov_bounds,
             clip,
         );
+        for tile in &self.tiles {
+            let tb = Rectangle::new(
+                Point::new(bounds.x + tile.rel_x, bounds.y + tile.rel_y),
+                Size::new(tile.width, tile.height),
+            );
+            if tb.x + tb.width < clip.x - 64.0
+                || tb.y + tb.height < clip.y - 64.0
+                || tb.x > clip.x + clip.width + 64.0
+                || tb.y > clip.y + clip.height + 64.0
+            {
+                continue;
+            }
+            renderer.draw_image(
+                RenderImage {
+                    handle: tile.handle.clone(),
+                    border_radius: Default::default(),
+                    filter_method: filter,
+                    rotation: Radians(self.rad),
+                    opacity: 1.0,
+                    snap: true,
+                },
+                tb,
+                clip,
+            );
+        }
     }
 }
 
@@ -109,7 +116,7 @@ where
         let img_y = bounds.y + (bounds.height - self.draw_h) * 0.5 + self.pan[1];
         let ov_bounds = Rectangle::new(Point::new(img_x, img_y), Size::new(self.draw_w, self.draw_h));
         renderer.with_layer(clip, |renderer| {
-            draw_tiles_and_overview(renderer, &self.overview, &self.tiles, self.rad, bounds, ov_bounds, clip);
+            self.draw_tiles_and_overview(renderer, bounds, ov_bounds, clip);
         });
     }
 
@@ -130,5 +137,16 @@ where
 impl<'a, Message: 'a> From<ImageStage> for Element<'a, Message> {
     fn from(stage: ImageStage) -> Self {
         Element::new(stage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_method_maps_anti_aliasing_flag() {
+        assert_eq!(filter_method(true), image::FilterMethod::Linear);
+        assert_eq!(filter_method(false), image::FilterMethod::Nearest);
     }
 }

@@ -564,6 +564,8 @@ pub struct UiState {
     pub show_viewer_controls: bool,
     #[serde(default)]
     pub show_status_bar: bool,
+    #[serde(default = "default_true_flag")]
+    pub anti_aliasing: bool,
     pub revision: u64,
     next_id: u64,
 }
@@ -593,6 +595,7 @@ impl Default for UiState {
             auto_hide_toolbar: false,
             show_viewer_controls: true,
             show_status_bar: false,
+            anti_aliasing: true,
             revision: 1,
             next_id: 2,
         };

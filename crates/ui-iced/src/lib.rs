@@ -711,7 +711,9 @@ impl GuiApp {
             let (out_w, out_h, mut out_rgba) = if extra_open {
                 match extra_tool {
                     ExtraToolKind::AiBackgroundRemover
-                        if bg_state.enabled && (bg_state.engine != BgEngineKind::Onnx || bg_model_ready) =>
+                        if bg_state.enabled
+                            && !bg_state.preview_baked
+                            && (bg_state.engine != BgEngineKind::Onnx || bg_model_ready) =>
                     {
                         let mut params = bg_state.to_params();
                         params.preview_mode = BgPreviewMode::Composite;
@@ -720,13 +722,15 @@ impl GuiApp {
                             Err(_) => (w, h, rgba_arc.as_ref().clone()),
                         }
                     }
-                    ExtraToolKind::AiWatermarkRemover if wm_state.enabled && !wm_state.regions.is_empty() => {
+                    ExtraToolKind::AiWatermarkRemover
+                        if wm_state.enabled && !wm_state.preview_baked && !wm_state.regions.is_empty() =>
+                    {
                         match remove_watermarks_rgba(w, h, rgba_arc.as_ref().clone(), &wm_state.to_params()) {
                             Ok(px) => (w, h, px),
                             Err(_) => (w, h, rgba_arc.as_ref().clone()),
                         }
                     }
-                    ExtraToolKind::GeminiLogoRemover if gemini_state.enabled => {
+                    ExtraToolKind::GeminiLogoRemover if gemini_state.enabled && !gemini_state.preview_baked => {
                         match remove_gemini_watermark_rgba(w, h, rgba_arc.as_ref().clone(), &gemini_state.to_params()) {
                             Ok(px) => (w, h, px),
                             Err(_) => (w, h, rgba_arc.as_ref().clone()),

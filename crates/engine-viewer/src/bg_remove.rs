@@ -205,6 +205,10 @@ pub struct BgRemoveState {
     pub replace_color: [u8; 4],
     pub blur_radius: u8,
     pub preview_mode: BgPreviewKind,
+    #[serde(skip)]
+    pub saved: bool,
+    #[serde(skip)]
+    pub preview_baked: bool,
 }
 
 impl Default for BgRemoveState {
@@ -223,11 +227,29 @@ impl Default for BgRemoveState {
             replace_color: [255, 255, 255, 255],
             blur_radius: 10,
             preview_mode: BgPreviewKind::Composite,
+            saved: false,
+            preview_baked: false,
         }
     }
 }
 
 impl BgRemoveState {
+    pub fn has_custom_params(&self) -> bool {
+        let def = Self::default();
+        self.engine != def.engine
+            || self.rembg_model != def.rembg_model
+            || self.tolerance != def.tolerance
+            || self.feather_px != def.feather_px
+            || self.edge_shift != def.edge_shift
+            || self.contiguous != def.contiguous
+            || self.invert_mask != def.invert_mask
+            || self.key_color != def.key_color
+            || self.output_mode != def.output_mode
+            || self.replace_color != def.replace_color
+            || self.blur_radius != def.blur_radius
+            || self.preview_mode != def.preview_mode
+    }
+
     pub fn to_params(&self) -> BgRemoveParams {
         BgRemoveParams {
             engine: self.engine.to_codec(),
@@ -375,11 +397,14 @@ fn cmd_bg_set_params(s: &mut Session, params: &Value) -> Result<Value> {
             message: format!("unknown preview_mode `{raw}`"),
         })?;
     }
+    st.saved = false;
+    st.preview_baked = false;
     Ok(json!({ "enabled": st.enabled, "engine": st.engine.as_str() }))
 }
 
 fn cmd_bg_reset(s: &mut Session, _: &Value) -> Result<Value> {
     *s.slot_mut::<BgRemoveState>()? = BgRemoveState::default();
+    crate::extra_tools::sync_extra_tool_activation(s);
     Ok(json!({ "reset": true }))
 }
 
@@ -402,7 +427,9 @@ fn cmd_bg_save(s: &mut Session, params: &Value) -> Result<Value> {
         (img.path.clone(), w, h, rgba)
     };
     let bg_params = s.slot::<BgRemoveState>()?.to_params();
-    let out_path = p.path.filter(|raw| !raw.trim().is_empty()).map_or(src_path, PathBuf::from);
+    let custom_path = p.path.filter(|raw| !raw.trim().is_empty()).map(PathBuf::from);
+    let is_overwrite = custom_path.is_none();
+    let out_path = custom_path.unwrap_or(src_path);
     let fmt = format_from_path(&out_path);
     let quality = p.quality.clamp(1, 100);
     let (out_w, out_h, bytes) = remove_background_and_encode(w, h, rgba, &bg_params, fmt, quality)?;
@@ -414,6 +441,17 @@ fn cmd_bg_save(s: &mut Session, params: &Value) -> Result<Value> {
     }
     fs::write(&out_path, &bytes)
         .map_err(|e| EngineError::Failed(format!("failed to write `{}`: {e}", out_path.display())))?;
+
+    if let Ok(st) = s.slot_mut::<BgRemoveState>() {
+        st.saved = true;
+    }
+    if is_overwrite && fmt != "pdf" {
+        if let Ok(v) = s.slot_mut::<ViewerState>() {
+            v.playlist_epoch = v.playlist_epoch.saturating_add(1);
+            v.just_saved_tool = Some(crate::state::ExtraToolKind::AiBackgroundRemover);
+        }
+        let _ = crate::handlers::cmd_open_file(s, &json!({ "path": out_path.to_string_lossy() }));
+    }
 
     let msg = {
         let ui = s.slot::<UiState>()?;

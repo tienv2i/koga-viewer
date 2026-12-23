@@ -288,10 +288,14 @@ mod tests {
             assert_eq!(model.tabs[2].id, "debug");
             assert_eq!(model.tabs[2].label, "Debug");
             assert!(!model.tabs[2].active);
-            assert_eq!(model.fields.len(), 5);
+            assert_eq!(model.fields.len(), 6);
             assert!(
                 model.fields.iter().filter(|f| f.key == "auto_hide_toolbar").all(DialogFieldModel::is_inline_row),
                 "toggle fields should sit inline with label"
+            );
+            assert!(
+                model.fields.iter().any(|f| f.key == "anti_aliasing" && f.label == "Khử răng cưa" && f.is_inline_row()),
+                "anti_aliasing toggle should be localized and inline"
             );
             assert!(model.show_live_preview);
             assert!(model.live_preview);

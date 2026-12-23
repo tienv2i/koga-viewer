@@ -14,23 +14,28 @@ fn sample_q1_profile(u: f32) -> f32 {
     GEMINI_Q1_PROFILE[i0] * (1.0 - frac) + GEMINI_Q1_PROFILE[i0 + 1] * frac
 }
 
+/// Signed distance in pixels to the 4-point Gemini sparkle boundary (`> 0` inside, `< 0` outside).
+pub(super) fn star_signed_distance(x: f32, y: f32, half: f32) -> f32 {
+    let ny = (y / half - 1.0).abs();
+    let nx = (x / half - 1.0).abs();
+    let x_lim = sample_q1_profile(ny);
+    let y_lim = sample_q1_profile(nx);
+    let dy = (y_lim - ny) * half;
+    let dx = (x_lim - nx) * half;
+    if dx > 0.0 && dy > 0.0 {
+        (dx * dy) / (dx * dx + dy * dy + 1e-6).sqrt()
+    } else {
+        -(dx.min(0.0).powi(2) + dy.min(0.0).powi(2)).sqrt()
+    }
+}
+
 /// Builds the exact 4-point Gemini sparkle alpha template (`0.0..=0.505`) for any `size × size`.
 pub(super) fn build_gemini_star_alpha(size: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; size * size];
     let half = (size as f32 * 0.5).max(1.0);
     for y in 0..size {
-        let ny = ((y as f32 + 0.5) / half - 1.0).abs();
-        let x_lim = sample_q1_profile(ny);
         for x in 0..size {
-            let nx = ((x as f32 + 0.5) / half - 1.0).abs();
-            let y_lim = sample_q1_profile(nx);
-            let dy = (y_lim - ny) * half;
-            let dx = (x_lim - nx) * half;
-            let signed_px = if dx > 0.0 && dy > 0.0 {
-                (dx * dy) / (dx * dx + dy * dy + 1e-6).sqrt()
-            } else {
-                -(dx.min(0.0).powi(2) + dy.min(0.0).powi(2)).sqrt()
-            };
+            let signed_px = star_signed_distance(x as f32 + 0.5, y as f32 + 0.5, half);
             let cov = (signed_px + 0.5).clamp(0.0, 1.0);
             out[y * size + x] = cov * 0.505;
         }

@@ -66,6 +66,8 @@ pub struct AppSettings {
     pub show_viewer_controls: bool,
     #[serde(default)]
     pub show_status_bar: bool,
+    #[serde(default = "default_true")]
+    pub anti_aliasing: bool,
 }
 
 impl Default for AppSettings {
@@ -78,6 +80,7 @@ impl Default for AppSettings {
             auto_hide_toolbar: false,
             show_viewer_controls: true,
             show_status_bar: false,
+            anti_aliasing: true,
         }
     }
 }
@@ -157,6 +160,7 @@ pub fn attach_storage(session: &mut Session, path: Option<PathBuf>) -> Result<()
         ui.auto_hide_toolbar = loaded.auto_hide_toolbar;
         ui.show_viewer_controls = loaded.show_viewer_controls;
         ui.show_status_bar = loaded.show_status_bar;
+        ui.anti_aliasing = loaded.anti_aliasing;
         ui.bump_revision();
     }
     Ok(())
@@ -209,7 +213,8 @@ pub fn settings_table() -> Table {
                         "locale": { "type": "string", "enum": ["en", "vi"] },
                         "auto_hide_toolbar": { "type": "boolean" },
                         "show_viewer_controls": { "type": "boolean" },
-                        "show_status_bar": { "type": "boolean" }
+                        "show_status_bar": { "type": "boolean" },
+                        "anti_aliasing": { "type": "boolean" }
                     }
                 }),
                 enabled: always_enabled,
@@ -232,7 +237,8 @@ pub fn settings_table() -> Table {
                         "locale": { "type": "string", "enum": ["en", "vi"] },
                         "auto_hide_toolbar": { "type": "boolean" },
                         "show_viewer_controls": { "type": "boolean" },
-                        "show_status_bar": { "type": "boolean" }
+                        "show_status_bar": { "type": "boolean" },
+                        "anti_aliasing": { "type": "boolean" }
                     }
                 }),
                 enabled: always_enabled,
@@ -257,6 +263,16 @@ pub fn settings_table() -> Table {
                 params_schema: json!({ "type": "object" }),
                 enabled: always_enabled,
                 run: cmd_toggle_auto_hide_toolbar,
+                journal: true,
+                undoable: false,
+            },
+            CommandSpec {
+                id: "settings.antiAliasing.toggle",
+                label: "Toggle Anti-Aliasing",
+                summary: "Toggle linear image anti-aliasing vs nearest-neighbor pixel sampling",
+                params_schema: json!({ "type": "object" }),
+                enabled: always_enabled,
+                run: cmd_toggle_anti_aliasing,
                 journal: true,
                 undoable: false,
             },
@@ -518,18 +534,28 @@ fn build_settings_dialog_schema(
             kind: DialogFieldKind::Toggle,
             disabled: false,
         },
+        DialogFieldSpec {
+            key: "anti_aliasing".to_string(),
+            label: "Anti-Aliasing".to_string(),
+            label_key: Some("ui.settings.anti_aliasing".to_string()),
+            kind: DialogFieldKind::Toggle,
+            disabled: false,
+        },
     ]);
     general_keys.extend([
         "auto_hide_toolbar".to_string(),
         "show_viewer_controls".to_string(),
         "show_status_bar".to_string(),
+        "anti_aliasing".to_string(),
     ]);
     fields.insert("auto_hide_toolbar".to_string(), json!(settings.auto_hide_toolbar));
     fields.insert("show_viewer_controls".to_string(), json!(settings.show_viewer_controls));
     fields.insert("show_status_bar".to_string(), json!(settings.show_status_bar));
+    fields.insert("anti_aliasing".to_string(), json!(settings.anti_aliasing));
     reset_fields.insert("auto_hide_toolbar".to_string(), json!(defaults.auto_hide_toolbar));
     reset_fields.insert("show_viewer_controls".to_string(), json!(defaults.show_viewer_controls));
     reset_fields.insert("show_status_bar".to_string(), json!(defaults.show_status_bar));
+    reset_fields.insert("anti_aliasing".to_string(), json!(defaults.anti_aliasing));
 
     field_specs.push(DialogFieldSpec {
         key: "debug_ime_input".to_string(),
@@ -552,6 +578,7 @@ fn snapshot_settings(slot: &SettingsSlot, ui: &UiState) -> AppSettings {
     settings.auto_hide_toolbar = ui.auto_hide_toolbar;
     settings.show_viewer_controls = ui.show_viewer_controls;
     settings.show_status_bar = ui.show_status_bar;
+    settings.anti_aliasing = ui.anti_aliasing;
     settings
 }
 
@@ -568,6 +595,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         auto_hide_toolbar: Option<bool>,
         show_viewer_controls: Option<bool>,
         show_status_bar: Option<bool>,
+        anti_aliasing: Option<bool>,
     }
     let p: P = parse_params("settings.apply", params)?;
 
@@ -580,7 +608,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         None => prev_startup_fit,
     };
 
-    let (next_theme, next_appearance, next_locale, auto_hide_tb, show_vc, show_sb) = {
+    let (next_theme, next_appearance, next_locale, auto_hide_tb, show_vc, show_sb, anti_aliasing) = {
         let ui = s.slot_mut::<UiState>()?;
         if let Some(t) = p.theme {
             ui.theme = t;
@@ -609,8 +637,19 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         if let Some(v) = p.show_status_bar {
             ui.show_status_bar = v;
         }
+        if let Some(v) = p.anti_aliasing {
+            ui.anti_aliasing = v;
+        }
         ui.bump_revision();
-        (ui.theme, ui.appearance, ui.locale, ui.auto_hide_toolbar, ui.show_viewer_controls, ui.show_status_bar)
+        (
+            ui.theme,
+            ui.appearance,
+            ui.locale,
+            ui.auto_hide_toolbar,
+            ui.show_viewer_controls,
+            ui.show_status_bar,
+            ui.anti_aliasing,
+        )
     };
 
     {
@@ -622,6 +661,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         slot.settings.auto_hide_toolbar = auto_hide_tb;
         slot.settings.show_viewer_controls = show_vc;
         slot.settings.show_status_bar = show_sb;
+        slot.settings.anti_aliasing = anti_aliasing;
     }
     persist_if_attached(s)?;
 
@@ -646,6 +686,7 @@ fn cmd_settings_preview(s: &mut Session, params: &Value) -> Result<Value> {
         auto_hide_toolbar: Option<bool>,
         show_viewer_controls: Option<bool>,
         show_status_bar: Option<bool>,
+        anti_aliasing: Option<bool>,
     }
     let p: P = parse_params("settings.preview", params)?;
     let ui = s.slot_mut::<UiState>()?;
@@ -676,6 +717,9 @@ fn cmd_settings_preview(s: &mut Session, params: &Value) -> Result<Value> {
     if let Some(v) = p.show_status_bar {
         ui.show_status_bar = v;
     }
+    if let Some(v) = p.anti_aliasing {
+        ui.anti_aliasing = v;
+    }
     ui.bump_revision();
     Ok(json!({ "theme": ui.theme, "locale": ui.locale, "revision": ui.revision }))
 }
@@ -689,6 +733,7 @@ fn cmd_settings_cancel(s: &mut Session, _: &Value) -> Result<Value> {
     ui.auto_hide_toolbar = saved.auto_hide_toolbar;
     ui.show_viewer_controls = saved.show_viewer_controls;
     ui.show_status_bar = saved.show_status_bar;
+    ui.anti_aliasing = saved.anti_aliasing;
     ui.bump_revision();
     Ok(json!({ "restored": true, "theme": ui.theme, "locale": ui.locale }))
 }
@@ -706,6 +751,21 @@ fn cmd_toggle_auto_hide_toolbar(s: &mut Session, _: &Value) -> Result<Value> {
     }
     let _ = persist_if_attached(s);
     Ok(json!({ "auto_hide_toolbar": next }))
+}
+
+fn cmd_toggle_anti_aliasing(s: &mut Session, _: &Value) -> Result<Value> {
+    let next = {
+        let ui = s.slot_mut::<UiState>()?;
+        ui.anti_aliasing = !ui.anti_aliasing;
+        ui.bump_revision();
+        ui.anti_aliasing
+    };
+    {
+        let slot = s.slot_mut::<SettingsSlot>()?;
+        slot.settings.anti_aliasing = next;
+    }
+    let _ = persist_if_attached(s);
+    Ok(json!({ "anti_aliasing": next }))
 }
 
 #[cfg(test)]
@@ -730,11 +790,13 @@ mod tests {
             auto_hide_toolbar: false,
             show_viewer_controls: true,
             show_status_bar: false,
+            anti_aliasing: false,
         };
         cfg.save_to(&path)?;
         let loaded = AppSettings::load_from(&path);
         assert_eq!(loaded, cfg);
         assert!(!AppSettings::default().show_status_bar);
+        assert!(AppSettings::default().anti_aliasing);
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

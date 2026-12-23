@@ -291,7 +291,34 @@ impl UiSnapshot {
     pub fn window_title(&self) -> String {
         match &self.viewer.image {
             Some(img) => {
-                let dirty = if self.quick_edit.is_dirty(img.width, img.height) { " *" } else { "" };
+                let has_unsaved = if self.viewer.extra_tools_open {
+                    match self.viewer.extra_tool {
+                        ExtraToolKind::QuickEdit => self.quick_edit.is_dirty(img.width, img.height),
+                        ExtraToolKind::AiBackgroundRemover => {
+                            self.bg_remove.enabled
+                                && !self.bg_remove.saved
+                                && (self.bg_remove.engine != BgEngineKind::Onnx || self.bg_model_downloaded)
+                        }
+                        ExtraToolKind::AiWatermarkRemover => {
+                            self.watermark.enabled
+                                && !self.watermark.saved
+                                && !self.wm_draft_regions.is_empty()
+                                && (self.watermark.method != WatermarkMethodKind::AiInpaint || self.wm_lama_downloaded)
+                        }
+                        ExtraToolKind::GeminiLogoRemover => {
+                            self.gemini.enabled
+                                && !self.gemini.saved
+                                && (self.gemini.mode == GeminiModeKind::Inpaint
+                                    || self.gemini.force
+                                    || !self.gemini.auto_detect
+                                    || self.gemini.has_custom_params()
+                                    || self.gemini_report.is_some_and(|r| r.applied))
+                        }
+                    }
+                } else {
+                    false
+                };
+                let dirty = if has_unsaved { " *" } else { "" };
                 format!(
                     "Koga Viewer — {}{} ({}x{}, {}) | {:.0}% | {:.0}°",
                     img.name,

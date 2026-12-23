@@ -129,6 +129,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             pan: snap.viewer.pan,
             rad: snap.viewer.rotation_deg.to_radians(),
             tiles: Vec::new(),
+            anti_aliasing: snap.ui.anti_aliasing,
         }
         .into();
         return container(stage)
@@ -139,7 +140,10 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             .into();
     }
 
-    if let Some((pw, ph, preview_handle)) = &snap.edit_preview_handle {
+    if snap.viewer.extra_tools_open
+        && snap.viewer.extra_tool == ExtraToolKind::QuickEdit
+        && let Some((pw, ph, preview_handle)) = &snap.edit_preview_handle
+    {
         let zoom = if snap.viewer.fit_mode {
             let avail_w = (bounds.width - 24.0).max(16.0);
             let avail_h = (bounds.height - 24.0).max(16.0);
@@ -156,6 +160,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             pan: snap.viewer.pan,
             rad: snap.viewer.rotation_deg.to_radians(),
             tiles: Vec::new(),
+            anti_aliasing: snap.ui.anti_aliasing,
         }
         .into();
         return container(stage)
@@ -199,8 +204,16 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         }
     }
 
-    let stage: Element<'a, UiMessage> =
-        ImageStage { overview: handle, draw_w, draw_h, pan: snap.viewer.pan, rad, tiles }.into();
+    let stage: Element<'a, UiMessage> = ImageStage {
+        overview: handle,
+        draw_w,
+        draw_h,
+        pan: snap.viewer.pan,
+        rad,
+        tiles,
+        anti_aliasing: snap.ui.anti_aliasing,
+    }
+    .into();
 
     container(stage).width(Length::Fill).height(Length::Fill).clip(true).style(move |_| tokens.canvas_style()).into()
 }
@@ -332,7 +345,7 @@ fn render_gemini_region_overlay<'a>(
     live_params.margin_y = snap.gemini_draft_my;
     let roi = snap
         .gemini_report
-        .filter(|r| snap.gemini.enabled && (r.applied || r.detected))
+        .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
         .map_or_else(|| koga_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params), |r| r.rect);
 
     let rect = Rectangle::new(
