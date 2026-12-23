@@ -1,4 +1,8 @@
+//! Star-masked harmonic inpainting for Gemini watermark removal (`L1`).
+
 use super::EditCropRect;
+use super::resized::build_gemini_star_alpha;
+
 pub(super) fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], roi: EditCropRect, strength_pct: u8) {
     let pad = 4u32;
     let bx0 = roi.x.saturating_sub(pad);
@@ -21,26 +25,7 @@ pub(super) fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], r
         }
     }
 
-    let cx = (roi.x - bx0) as f32 + roi.width as f32 * 0.5;
-    let cy = (roi.y - by0) as f32 + roi.height as f32 * 0.5;
-    let rx = (roi.width as f32 * 0.5).max(1.0);
-    let ry = (roi.height as f32 * 0.5).max(1.0);
-    let mut mask = vec![0.0f32; pw * ph];
-    for ly in 1..(ph - 1) {
-        for lx in 1..(pw - 1) {
-            let nx = ((lx as f32 + 0.5 - cx) / rx).abs();
-            let ny = ((ly as f32 + 0.5 - cy) / ry).abs();
-            let radial = (nx * nx + ny * ny).sqrt();
-            mask[ly * pw + lx] = if radial <= 0.85 {
-                1.0
-            } else if radial < 1.0 {
-                (1.0 - radial) / 0.15
-            } else {
-                0.0
-            };
-        }
-    }
-
+    let mask = build_star_inpaint_mask(roi, bx0, by0, pw, ph);
     let work = inpaint_harmonic(&patch, &mask, pw, ph);
     let strength = f32::from(strength_pct.min(100)) / 100.0;
     for ly in 1..(ph - 1) {
@@ -58,6 +43,74 @@ pub(super) fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], r
             }
         }
     }
+}
+
+/// Builds a dilated 4-point Gemini star mask (`0.0..=1.0`) so concave areas around the star stay untouched.
+fn build_star_inpaint_mask(roi: EditCropRect, bx0: u32, by0: u32, pw: usize, ph: usize) -> Vec<f32> {
+    let sz = roi.width.min(roi.height).max(4) as usize;
+    let star = build_gemini_star_alpha(sz);
+    let ox = (roi.x - bx0) as usize;
+    let oy = (roi.y - by0) as usize;
+
+    let mut core = vec![0.0f32; pw * ph];
+    for sy in 0..sz {
+        let ly = oy + sy;
+        if ly >= ph {
+            continue;
+        }
+        for sx in 0..sz {
+            let lx = ox + sx;
+            if lx < pw && star[sy * sz + sx] > 0.015 {
+                core[ly * pw + lx] = 1.0;
+            }
+        }
+    }
+
+    // Dilate 2px (1px full + 1px 0.6 feather) to cover anti-aliased & JPEG halo pixels cleanly.
+    let mut mask = core.clone();
+    for ly in 1..(ph - 1) {
+        for lx in 1..(pw - 1) {
+            let i = ly * pw + lx;
+            if core[i] >= 1.0 {
+                continue;
+            }
+            let mut max_w = 0.0f32;
+            for dy in -2i32..=2 {
+                let ny = ly as i32 + dy;
+                if ny < 0 || ny >= ph as i32 {
+                    continue;
+                }
+                for dx in -2i32..=2 {
+                    let nx = lx as i32 + dx;
+                    if nx < 0 || nx >= pw as i32 {
+                        continue;
+                    }
+                    if core[ny as usize * pw + nx as usize] >= 1.0 {
+                        let d2 = dx * dx + dy * dy;
+                        let w = if d2 <= 2 {
+                            1.0
+                        } else if d2 <= 5 {
+                            0.6
+                        } else {
+                            0.0
+                        };
+                        max_w = max_w.max(w);
+                    }
+                }
+            }
+            mask[i] = max_w;
+        }
+    }
+    // Keep outer 1px border of patch strictly unmasked as Dirichlet boundary condition.
+    for lx in 0..pw {
+        mask[lx] = 0.0;
+        mask[(ph - 1) * pw + lx] = 0.0;
+    }
+    for ly in 0..ph {
+        mask[ly * pw] = 0.0;
+        mask[ly * pw + (pw - 1)] = 0.0;
+    }
+    mask
 }
 
 fn inpaint_harmonic(patch: &[[f32; 3]], mask: &[f32], pw: usize, ph: usize) -> Vec<[f32; 3]> {
@@ -80,7 +133,7 @@ fn inpaint_harmonic(patch: &[[f32; 3]], mask: &[f32], pw: usize, ph: usize) -> V
         }
     }
 
-    let iters = (pw.max(ph) * 2).clamp(32, 180);
+    let iters = (pw.max(ph) * 2).clamp(48, 200);
     let omega = 1.65f32;
     for _ in 0..iters {
         for ly in 1..(ph - 1) {

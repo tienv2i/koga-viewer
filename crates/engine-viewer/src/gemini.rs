@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use koga_viewer_codecs::{
-    EditCropRect, GeminiCorner, GeminiRemoveMode, GeminiWatermarkParams, compute_gemini_roi,
+    EditCropRect, GeminiCorner, GeminiRemoveMode, GeminiSizePreset, GeminiWatermarkParams, compute_gemini_roi,
     remove_gemini_watermark_and_encode,
 };
 use koga_viewer_engine_core::registry::{CommandSpec, Table, parse_params};
@@ -14,6 +14,67 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::state::ViewerState;
+
+/// Serializable preset size selector for Gemini watermark removal (matches Photon Painter).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GeminiSizeKind {
+    #[default]
+    Auto,
+    Banana3,
+    Small,
+    Large,
+}
+
+impl GeminiSizeKind {
+    pub const ALL: &'static [Self] = &[Self::Auto, Self::Banana3, Self::Small, Self::Large];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Banana3 => "banana3",
+            Self::Small => "small",
+            Self::Large => "large",
+        }
+    }
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Auto => "viewer.gemini.preset.auto",
+            Self::Banana3 => "viewer.gemini.preset.banana3",
+            Self::Small => "viewer.gemini.preset.small",
+            Self::Large => "viewer.gemini.preset.large",
+        }
+    }
+
+    pub fn from_id(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "banana3" | "banana" | "48@96" => Some(Self::Banana3),
+            "small" | "48" | "48x48" => Some(Self::Small),
+            "large" | "96" | "96x96" => Some(Self::Large),
+            _ => None,
+        }
+    }
+
+    pub const fn to_codec(self) -> GeminiSizePreset {
+        match self {
+            Self::Auto => GeminiSizePreset::Auto,
+            Self::Banana3 => GeminiSizePreset::Banana3,
+            Self::Small => GeminiSizePreset::Small,
+            Self::Large => GeminiSizePreset::Large,
+        }
+    }
+
+    pub const fn from_codec(preset: GeminiSizePreset) -> Self {
+        match preset {
+            GeminiSizePreset::Auto => Self::Auto,
+            GeminiSizePreset::Banana3 => Self::Banana3,
+            GeminiSizePreset::Small => Self::Small,
+            GeminiSizePreset::Large => Self::Large,
+        }
+    }
+}
 
 /// Serializable corner selector for Gemini watermark removal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,6 +156,22 @@ impl GeminiModeKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GeminiWatermarkState {
     pub enabled: bool,
+    #[serde(default)]
+    pub size_preset: GeminiSizeKind,
+    #[serde(default = "default_true")]
+    pub auto_detect: bool,
+    #[serde(default)]
+    pub force: bool,
+    #[serde(default = "default_logo_value")]
+    pub logo_value: u8,
+    #[serde(default = "default_alpha_scale_pct")]
+    pub alpha_scale_pct: u16,
+    #[serde(default)]
+    pub offset_x: i32,
+    #[serde(default)]
+    pub offset_y: i32,
+    #[serde(default = "default_passes")]
+    pub passes: u8,
     pub auto_region: bool,
     pub corner: GeminiCornerKind,
     pub size_px: u32,
@@ -105,13 +182,37 @@ pub struct GeminiWatermarkState {
     pub show_region: bool,
 }
 
+const fn default_true() -> bool {
+    true
+}
+
+const fn default_logo_value() -> u8 {
+    255
+}
+
+const fn default_alpha_scale_pct() -> u16 {
+    100
+}
+
+const fn default_passes() -> u8 {
+    1
+}
+
 impl Default for GeminiWatermarkState {
     fn default() -> Self {
         Self {
             enabled: false,
+            size_preset: GeminiSizeKind::Auto,
+            auto_detect: true,
+            force: false,
+            logo_value: 255,
+            alpha_scale_pct: 100,
+            offset_x: 0,
+            offset_y: 0,
+            passes: 1,
             auto_region: true,
             corner: GeminiCornerKind::BottomRight,
-            size_px: 64,
+            size_px: 48,
             margin_x: 32,
             margin_y: 32,
             strength: 100,
@@ -124,6 +225,14 @@ impl Default for GeminiWatermarkState {
 impl GeminiWatermarkState {
     pub const fn to_params(&self) -> GeminiWatermarkParams {
         GeminiWatermarkParams {
+            size_preset: self.size_preset.to_codec(),
+            auto_detect: self.auto_detect,
+            force: self.force,
+            logo_value: self.logo_value,
+            alpha_scale_pct: self.alpha_scale_pct,
+            offset_x: self.offset_x,
+            offset_y: self.offset_y,
+            passes: self.passes,
             auto_region: self.auto_region,
             corner: self.corner.to_codec(),
             size_px: self.size_px,
@@ -170,6 +279,14 @@ pub fn gemini_table() -> Table {
                     "type": "object",
                     "properties": {
                         "enabled": { "type": "boolean" },
+                        "size_preset": { "type": "string" },
+                        "auto_detect": { "type": "boolean" },
+                        "force": { "type": "boolean" },
+                        "logo_value": { "type": "integer" },
+                        "alpha_scale_pct": { "type": "integer" },
+                        "offset_x": { "type": "integer" },
+                        "offset_y": { "type": "integer" },
+                        "passes": { "type": "integer" },
                         "auto_region": { "type": "boolean" },
                         "corner": { "type": "string" },
                         "size_px": { "type": "integer" },
@@ -215,32 +332,76 @@ pub fn gemini_table() -> Table {
     })
 }
 
-fn cmd_gemini_set_params(s: &mut Session, params: &Value) -> Result<Value> {
-    #[derive(Deserialize)]
-    struct P {
-        enabled: Option<bool>,
-        auto_region: Option<bool>,
-        corner: Option<String>,
-        size_px: Option<u32>,
-        margin_x: Option<u32>,
-        margin_y: Option<u32>,
-        strength: Option<u8>,
-        mode: Option<String>,
-        show_region: Option<bool>,
+#[derive(Deserialize)]
+struct SetGeminiParams {
+    enabled: Option<bool>,
+    size_preset: Option<String>,
+    auto_detect: Option<bool>,
+    force: Option<bool>,
+    logo_value: Option<u8>,
+    alpha_scale_pct: Option<u16>,
+    offset_x: Option<i32>,
+    offset_y: Option<i32>,
+    passes: Option<u8>,
+    auto_region: Option<bool>,
+    corner: Option<String>,
+    size_px: Option<u32>,
+    margin_x: Option<u32>,
+    margin_y: Option<u32>,
+    strength: Option<u8>,
+    mode: Option<String>,
+    show_region: Option<bool>,
+}
+
+fn apply_enum_params(st: &mut GeminiWatermarkState, p: &SetGeminiParams) -> Result<()> {
+    if let Some(raw) = &p.size_preset {
+        st.size_preset = GeminiSizeKind::from_id(raw).ok_or_else(|| EngineError::InvalidParams {
+            command: "viewer.gemini.setParams".to_string(),
+            message: format!("unknown size_preset `{raw}`"),
+        })?;
     }
-    let p: P = parse_params("viewer.gemini.setParams", params)?;
-    let st = s.slot_mut::<GeminiWatermarkState>()?;
-    if let Some(v) = p.enabled {
-        st.enabled = v;
-    }
-    if let Some(v) = p.auto_region {
-        st.auto_region = v;
-    }
-    if let Some(raw) = p.corner {
-        st.corner = GeminiCornerKind::from_id(&raw).ok_or_else(|| EngineError::InvalidParams {
+    if let Some(raw) = &p.corner {
+        st.corner = GeminiCornerKind::from_id(raw).ok_or_else(|| EngineError::InvalidParams {
             command: "viewer.gemini.setParams".to_string(),
             message: format!("unknown corner `{raw}`"),
         })?;
+    }
+    if let Some(raw) = &p.mode {
+        st.mode = GeminiModeKind::from_id(raw).ok_or_else(|| EngineError::InvalidParams {
+            command: "viewer.gemini.setParams".to_string(),
+            message: format!("unknown mode `{raw}`"),
+        })?;
+    }
+    Ok(())
+}
+
+fn apply_scalar_params(st: &mut GeminiWatermarkState, p: &SetGeminiParams) {
+    if let Some(v) = p.enabled {
+        st.enabled = v;
+    }
+    if let Some(v) = p.auto_detect {
+        st.auto_detect = v;
+    }
+    if let Some(v) = p.force {
+        st.force = v;
+    }
+    if let Some(v) = p.logo_value {
+        st.logo_value = v.clamp(128, 255);
+    }
+    if let Some(v) = p.alpha_scale_pct {
+        st.alpha_scale_pct = v.clamp(50, 150);
+    }
+    if let Some(v) = p.offset_x {
+        st.offset_x = v.clamp(-64, 64);
+    }
+    if let Some(v) = p.offset_y {
+        st.offset_y = v.clamp(-64, 64);
+    }
+    if let Some(v) = p.passes {
+        st.passes = v.clamp(1, 3);
+    }
+    if let Some(v) = p.auto_region {
+        st.auto_region = v;
     }
     if let Some(v) = p.size_px {
         st.size_px = v.clamp(8, 512);
@@ -254,16 +415,22 @@ fn cmd_gemini_set_params(s: &mut Session, params: &Value) -> Result<Value> {
     if let Some(v) = p.strength {
         st.strength = v.min(100);
     }
-    if let Some(raw) = p.mode {
-        st.mode = GeminiModeKind::from_id(&raw).ok_or_else(|| EngineError::InvalidParams {
-            command: "viewer.gemini.setParams".to_string(),
-            message: format!("unknown mode `{raw}`"),
-        })?;
-    }
     if let Some(v) = p.show_region {
         st.show_region = v;
     }
-    Ok(json!({ "enabled": st.enabled, "strength": st.strength, "mode": st.mode.as_str() }))
+}
+
+fn cmd_gemini_set_params(s: &mut Session, params: &Value) -> Result<Value> {
+    let p: SetGeminiParams = parse_params("viewer.gemini.setParams", params)?;
+    let st = s.slot_mut::<GeminiWatermarkState>()?;
+    apply_enum_params(st, &p)?;
+    apply_scalar_params(st, &p);
+    Ok(json!({
+        "enabled": st.enabled,
+        "size_preset": st.size_preset.as_str(),
+        "strength": st.strength,
+        "mode": st.mode.as_str(),
+    }))
 }
 
 fn cmd_gemini_reset(s: &mut Session, _: &Value) -> Result<Value> {
@@ -347,14 +514,42 @@ mod tests {
         }
         s.execute(CommandInvocation::new(
             "viewer.gemini.setParams",
-            json!({ "enabled": true, "mode": "inpaint", "strength": 85 }),
+            json!({
+                "enabled": true,
+                "size_preset": "banana3",
+                "auto_detect": false,
+                "force": true,
+                "logo_value": 240,
+                "alpha_scale_pct": 120,
+                "offset_x": -10,
+                "offset_y": 12,
+                "passes": 2,
+                "mode": "inpaint",
+                "strength": 85
+            }),
         ))?;
-        assert!(s.slot::<GeminiWatermarkState>()?.enabled);
-        assert_eq!(s.slot::<GeminiWatermarkState>()?.strength, 85);
+        let st = s.slot::<GeminiWatermarkState>()?;
+        assert!(st.enabled);
+        assert_eq!(st.size_preset, GeminiSizeKind::Banana3);
+        assert!(!st.auto_detect);
+        assert!(st.force);
+        assert_eq!(st.logo_value, 240);
+        assert_eq!(st.alpha_scale_pct, 120);
+        assert_eq!((st.offset_x, st.offset_y), (-10, 12));
+        assert_eq!(st.passes, 2);
+        assert_eq!(st.strength, 85);
 
         s.execute(CommandInvocation::new("engine.history.undo", json!({})))?;
-        assert!(!s.slot::<GeminiWatermarkState>()?.enabled);
-        assert_eq!(s.slot::<GeminiWatermarkState>()?.strength, 100);
+        let undone = s.slot::<GeminiWatermarkState>()?;
+        assert!(!undone.enabled);
+        assert_eq!(undone.size_preset, GeminiSizeKind::Auto);
+        assert!(undone.auto_detect);
+        assert!(!undone.force);
+        assert_eq!(undone.logo_value, 255);
+        assert_eq!(undone.alpha_scale_pct, 100);
+        assert_eq!((undone.offset_x, undone.offset_y), (0, 0));
+        assert_eq!(undone.passes, 1);
+        assert_eq!(undone.strength, 100);
         Ok(())
     }
 }

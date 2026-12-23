@@ -3,7 +3,7 @@
 set -euo pipefail
 
 main() {
-    local tag=v1.0.4
+    local tag=v1.0.5
     local releases=https://github.com/tienv2i/koga-viewer/releases
     local latest
     if (( $# > 1 )) || [[ $# == 1 && $1 != --update ]]; then

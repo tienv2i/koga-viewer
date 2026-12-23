@@ -182,7 +182,15 @@ pub(super) fn detect_gemini_roi(width: u32, height: u32, rgba: &[u8], corner: Ge
                 0.2126 * f32::from(rgba[idx]) + 0.7152 * f32::from(rgba[idx + 1]) + 0.0722 * f32::from(rgba[idx + 2]);
         }
     }
-    let (igx, igy) = sobel_xy(&gray, cw, ch);
+    let (mut igx, mut igy) = sobel_xy(&gray, cw, ch);
+    // Clamp extreme background edges (e.g., black line-art next to white) so they cannot
+    // swamp the subtle sparkle gradient in squared-variance NCC.
+    for v in &mut igx {
+        *v = v.clamp(-36.0, 36.0);
+    }
+    for v in &mut igy {
+        *v = v.clamp(-36.0, 36.0);
+    }
 
     // Stage 1: Coarse multi-scale sweep covering both standard (48, 96) and resized images.
     let max_sz = cw.min(ch).saturating_sub(8).min(104);

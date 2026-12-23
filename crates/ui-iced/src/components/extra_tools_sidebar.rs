@@ -4,7 +4,7 @@ use iced::widget::{column, pick_list, row, space, text};
 use iced::{Alignment, Element, Length};
 use koga_viewer_engine::{
     ButtonVariant, EditAnchor9, EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind, GeminiModeKind,
-    IconId, QuickEditTab,
+    GeminiSizeKind, IconId, QuickEditTab,
 };
 use koga_viewer_ui_iced_kit::kit::{
     divider, right_tool_sidebar, segmented_group, themed_panel, toggle_control, toolbar_icon_button,
@@ -39,6 +39,18 @@ struct FilterChoice {
 }
 
 impl fmt::Display for FilterChoice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct GeminiPresetChoice {
+    preset: GeminiSizeKind,
+    label: String,
+}
+
+impl fmt::Display for GeminiPresetChoice {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.label)
     }
@@ -644,16 +656,202 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
         UiMessage::Gemini(GeminiMsg::SetMode(mode))
     });
 
-    let strength_slider = labeled_slider_row(
+    let mut col = column![
+        action_strip,
+        divider(tokens),
+        enable_row,
+        divider(tokens),
+        text(snap.ui.tr("viewer.gemini.mode"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        mode_seg,
+    ]
+    .spacing(8)
+    .width(Length::Fill);
+
+    if gm.mode == GeminiModeKind::Auto {
+        col = col.push(gemini_auto_options_section(tokens, snap, enabled));
+    }
+
+    col = col
+        .push(labeled_slider_row(
+            tokens,
+            snap.ui.tr("viewer.gemini.strength"),
+            format!("{}%", snap.gemini_draft_strength),
+            f32::from(snap.gemini_draft_strength),
+            0.0..=100.0,
+            1.0,
+            enabled,
+            |v| UiMessage::Gemini(GeminiMsg::StrengthChanged(v.round().clamp(0.0, 100.0) as u8)),
+            UiMessage::Gemini(GeminiMsg::StrengthRelease),
+        ))
+        .push(divider(tokens))
+        .push(gemini_region_section(tokens, snap, enabled));
+
+    col.into()
+}
+
+fn gemini_auto_options_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
+    let gm = &snap.gemini;
+    let preset_opts: Vec<GeminiPresetChoice> = GeminiSizeKind::ALL
+        .iter()
+        .map(|&preset| GeminiPresetChoice { preset, label: snap.ui.tr(preset.label_key()) })
+        .collect();
+    let sel_preset = preset_opts.iter().find(|c| c.preset == gm.size_preset).cloned();
+    let preset_picker: Element<'a, UiMessage> = if enabled {
+        pick_list(preset_opts, sel_preset, |c| UiMessage::Gemini(GeminiMsg::SetSizePreset(c.preset)))
+            .width(Length::Fill)
+            .text_size(tokens.raw.font_size_sm)
+            .padding([5, 8])
+            .style(move |_, st| tokens.pick_list_style(st))
+            .menu_style(move |_| tokens.pick_menu_style())
+            .into()
+    } else {
+        text(sel_preset.map_or_else(String::new, |c| c.label))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None)
+            .into()
+    };
+
+    let auto_detect_row = row![
+        text(snap.ui.tr("viewer.gemini.auto_detect"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        space::horizontal(),
+        toggle_control(tokens, gm.auto_detect, "", enabled, |v| UiMessage::Gemini(GeminiMsg::SetAutoDetect(v))),
+    ]
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+
+    let force_row = row![
+        text(snap.ui.tr("viewer.gemini.force"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        space::horizontal(),
+        toggle_control(tokens, gm.force, "", enabled, |v| UiMessage::Gemini(GeminiMsg::SetForce(v))),
+    ]
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+
+    let logo_slider = labeled_slider_row(
         tokens,
-        snap.ui.tr("viewer.gemini.strength"),
-        format!("{}%", snap.gemini_draft_strength),
-        f32::from(snap.gemini_draft_strength),
-        0.0..=100.0,
+        snap.ui.tr("viewer.gemini.logo_value"),
+        snap.gemini_draft_logo_value.to_string(),
+        f32::from(snap.gemini_draft_logo_value),
+        128.0..=255.0,
         1.0,
         enabled,
-        |v| UiMessage::Gemini(GeminiMsg::StrengthChanged(v.round().clamp(0.0, 100.0) as u8)),
-        UiMessage::Gemini(GeminiMsg::StrengthRelease),
+        |v| UiMessage::Gemini(GeminiMsg::LogoValueChanged(v.round().clamp(128.0, 255.0) as u8)),
+        UiMessage::Gemini(GeminiMsg::LogoValueRelease),
+    );
+
+    let alpha_slider = labeled_slider_row(
+        tokens,
+        snap.ui.tr("viewer.gemini.alpha_scale"),
+        format!("{}%", snap.gemini_draft_alpha_scale),
+        f32::from(snap.gemini_draft_alpha_scale),
+        50.0..=150.0,
+        1.0,
+        enabled,
+        |v| UiMessage::Gemini(GeminiMsg::AlphaScaleChanged(v.round().clamp(50.0, 150.0) as u16)),
+        UiMessage::Gemini(GeminiMsg::AlphaScaleRelease),
+    );
+
+    let pass_opts = vec!["1".to_string(), "2".to_string(), "3".to_string()];
+    let sel_pass = gm.passes.clamp(1, 3).to_string();
+    let pass_seg = segmented_group(tokens, &pass_opts, &sel_pass, enabled, |picked| {
+        let p = picked.parse::<u8>().unwrap_or(1).clamp(1, 3);
+        UiMessage::Gemini(GeminiMsg::SetPasses(p))
+    });
+    let passes_row = row![
+        text(snap.ui.tr("viewer.gemini.passes"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        space::horizontal(),
+        pass_seg,
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+
+    let mut sec = column![].spacing(8).width(Length::Fill);
+    if gm.auto_region {
+        sec = sec.push(
+            column![
+                text(snap.ui.tr("viewer.gemini.preset"))
+                    .size(tokens.raw.font_size_sm)
+                    .color(tokens.text_muted)
+                    .wrapping(text::Wrapping::None),
+                preset_picker,
+            ]
+            .spacing(4)
+            .width(Length::Fill),
+        );
+    }
+    sec.push(auto_detect_row).push(force_row).push(logo_slider).push(alpha_slider).push(passes_row).into()
+}
+
+fn gemini_region_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
+    let gm = &snap.gemini;
+    let corner_opts = vec![
+        CornerChoice { corner: GeminiCornerKind::BottomRight, label: snap.ui.tr("viewer.gemini.corner.br") },
+        CornerChoice { corner: GeminiCornerKind::BottomLeft, label: snap.ui.tr("viewer.gemini.corner.bl") },
+        CornerChoice { corner: GeminiCornerKind::TopRight, label: snap.ui.tr("viewer.gemini.corner.tr") },
+        CornerChoice { corner: GeminiCornerKind::TopLeft, label: snap.ui.tr("viewer.gemini.corner.tl") },
+    ];
+    let selected_corner = corner_opts.iter().find(|c| c.corner == gm.corner).cloned();
+    let corner_picker: Element<'a, UiMessage> = if enabled {
+        pick_list(corner_opts, selected_corner, |c| UiMessage::Gemini(GeminiMsg::SetCorner(c.corner)))
+            .width(Length::Fill)
+            .text_size(tokens.raw.font_size_sm)
+            .padding([4, 8])
+            .style(move |_, st| tokens.pick_list_style(st))
+            .menu_style(move |_| tokens.pick_menu_style())
+            .into()
+    } else {
+        text(selected_corner.map_or_else(String::new, |c| c.label))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None)
+            .into()
+    };
+    let corner_row = row![
+        text(snap.ui.tr("viewer.gemini.corner"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        corner_picker,
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+
+    let ox_slider = labeled_slider_row(
+        tokens,
+        snap.ui.tr("viewer.gemini.offset_x"),
+        format!("{:+} px", snap.gemini_draft_offset_x),
+        snap.gemini_draft_offset_x as f32,
+        -64.0..=64.0,
+        1.0,
+        enabled,
+        |v| UiMessage::Gemini(GeminiMsg::OffsetXChanged(v.round().clamp(-64.0, 64.0) as i32)),
+        UiMessage::Gemini(GeminiMsg::OffsetXRelease),
+    );
+    let oy_slider = labeled_slider_row(
+        tokens,
+        snap.ui.tr("viewer.gemini.offset_y"),
+        format!("{:+} px", snap.gemini_draft_offset_y),
+        snap.gemini_draft_offset_y as f32,
+        -64.0..=64.0,
+        1.0,
+        enabled,
+        |v| UiMessage::Gemini(GeminiMsg::OffsetYChanged(v.round().clamp(-64.0, 64.0) as i32)),
+        UiMessage::Gemini(GeminiMsg::OffsetYRelease),
     );
 
     let auto_region_row = row![
@@ -678,56 +876,8 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    let corner_opts = vec![
-        CornerChoice { corner: GeminiCornerKind::BottomRight, label: snap.ui.tr("viewer.gemini.corner.br") },
-        CornerChoice { corner: GeminiCornerKind::BottomLeft, label: snap.ui.tr("viewer.gemini.corner.bl") },
-        CornerChoice { corner: GeminiCornerKind::TopRight, label: snap.ui.tr("viewer.gemini.corner.tr") },
-        CornerChoice { corner: GeminiCornerKind::TopLeft, label: snap.ui.tr("viewer.gemini.corner.tl") },
-    ];
-    let selected_corner = corner_opts.iter().find(|c| c.corner == gm.corner).cloned();
-    let corner_picker: Element<'a, UiMessage> = if enabled {
-        pick_list(corner_opts, selected_corner, |c| UiMessage::Gemini(GeminiMsg::SetCorner(c.corner)))
-            .width(Length::Fill)
-            .text_size(tokens.raw.font_size_sm)
-            .padding([4, 8])
-            .style(move |_, st| tokens.pick_list_style(st))
-            .menu_style(move |_| tokens.pick_menu_style())
-            .into()
-    } else {
-        text(selected_corner.map_or_else(String::new, |c| c.label))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .into()
-    };
-    let corner_row = row![
-        text(snap.ui.tr("viewer.gemini.corner"))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .wrapping(text::Wrapping::None),
-        corner_picker,
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center)
-    .width(Length::Fill);
-
-    let mut col = column![
-        action_strip,
-        divider(tokens),
-        enable_row,
-        divider(tokens),
-        text(snap.ui.tr("viewer.gemini.mode"))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .wrapping(text::Wrapping::None),
-        mode_seg,
-        strength_slider,
-        divider(tokens),
-        auto_region_row,
-        corner_row,
-        show_box_row,
-    ]
-    .spacing(8)
-    .width(Length::Fill);
+    let mut sec =
+        column![corner_row, ox_slider, oy_slider, auto_region_row, show_box_row].spacing(8).width(Length::Fill);
 
     if !gm.auto_region {
         let size_s = labeled_slider_row(
@@ -763,10 +913,10 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
             |v| UiMessage::Gemini(GeminiMsg::MarginYChanged(v.round().clamp(0.0, 200.0) as u32)),
             UiMessage::Gemini(GeminiMsg::MarginYRelease),
         );
-        col = col.push(divider(tokens)).push(size_s).push(mx_s).push(my_s);
+        sec = sec.push(divider(tokens)).push(size_s).push(mx_s).push(my_s);
     }
 
-    col.into()
+    sec.into()
 }
 
 fn gemini_dewatermark_footer<'a>(
@@ -776,29 +926,54 @@ fn gemini_dewatermark_footer<'a>(
     src_h: u32,
     enabled: bool,
 ) -> Element<'a, UiMessage> {
-    let roi = snap.gemini.roi(src_w, src_h);
+    let mut live_params = snap.gemini.to_params();
+    live_params.offset_x = snap.gemini_draft_offset_x;
+    live_params.offset_y = snap.gemini_draft_offset_y;
+    live_params.size_px = snap.gemini_draft_size;
+    live_params.margin_x = snap.gemini_draft_mx;
+    live_params.margin_y = snap.gemini_draft_my;
+    let roi = snap
+        .gemini_report
+        .filter(|r| snap.gemini.enabled && (r.applied || r.detected))
+        .map_or_else(|| koga_viewer_engine::compute_gemini_roi(src_w, src_h, &live_params), |r| r.rect);
+
     let summary =
         format!("{}: {}×{} @ ({}, {})", snap.ui.tr("viewer.gemini.roi_info"), roi.width, roi.height, roi.x, roi.y);
-    let summary_row = row![
+    let mut summary_row = row![
         text(summary).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None),
         space::horizontal(),
     ]
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
+    if snap.gemini.enabled
+        && let Some(rep) = snap.gemini_report
+    {
+        let (status_txt, status_col) = if rep.applied {
+            (format!("{} ({})", snap.ui.tr("viewer.gemini.status.applied"), rep.resolved_size.id()), tokens.accent)
+        } else if rep.detected {
+            (format!("{} ({:.0})", snap.ui.tr("viewer.gemini.status.detected"), rep.score), tokens.accent)
+        } else {
+            (snap.ui.tr("viewer.gemini.status.not_detected"), tokens.text_muted)
+        };
+        summary_row = summary_row
+            .push(text(status_txt).size(tokens.raw.font_size_sm).color(status_col).wrapping(text::Wrapping::None));
+    }
+
+    let can_save = enabled && snap.gemini.enabled;
     let buttons = row![
         standard_action_button(
             tokens,
             snap.ui.tr("viewer.edit.save_copy"),
             ButtonVariant::Secondary,
-            enabled,
+            can_save,
             UiMessage::Gemini(GeminiMsg::SaveCopy),
         ),
         standard_action_button(
             tokens,
             snap.ui.tr("viewer.edit.save"),
             ButtonVariant::Primary,
-            enabled,
+            can_save,
             UiMessage::Gemini(GeminiMsg::SaveOverwrite),
         ),
     ]

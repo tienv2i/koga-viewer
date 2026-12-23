@@ -1,13 +1,75 @@
 //! Gemini sparkle removal using Photon Painter templates and a multi-scale fallback.
+
 mod adaptive;
 mod inpaint;
 mod resized;
 mod templates;
+
 use image::RgbaImage;
 use koga_viewer_engine_core::{EngineError, Result};
 
 use crate::edit::{EditCropRect, clamp_crop_rect};
 use crate::encode::encode_rgba_image;
+
+/// Banana 3 uses the `48×48` sparkle at ~30% peak opacity vs ~50.6% (`129/255`) in `bg_48.alpha`.
+pub(crate) const BANANA3_ALPHA_SCALE: f32 = 0.595;
+
+/// Watermark size preset for Gemini reverse alpha blending (matches Photon Painter).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum GeminiSizePreset {
+    #[default]
+    Auto,
+    /// Gemini Banana 3 (`48×48`, margin `96 px`, ~30% opacity).
+    Banana3,
+    /// Classic Gemini small (`48×48`, margin `32 px`, ~50% opacity).
+    Small,
+    /// Classic Gemini large (`96×96`, margin `64 px`, ~50% opacity).
+    Large,
+}
+
+impl GeminiSizePreset {
+    pub const ALL_CANDIDATES: &'static [Self] = &[Self::Banana3, Self::Large, Self::Small];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Banana3 => "banana3",
+            Self::Small => "small",
+            Self::Large => "large",
+        }
+    }
+
+    /// Resolves `Auto` using Gemini's classic dimension rule (`> 1024` on both axes => `Large`).
+    pub const fn resolve(self, width: u32, height: u32) -> Self {
+        match self {
+            Self::Auto => {
+                if width > 1024 && height > 1024 {
+                    Self::Large
+                } else {
+                    Self::Small
+                }
+            }
+            concrete => concrete,
+        }
+    }
+
+    /// Returns `(dimension_px, corner_margin_px)` for a concrete preset.
+    pub const fn metrics(self) -> (u32, u32) {
+        match self {
+            Self::Banana3 => (48, 96),
+            Self::Large => (96, 64),
+            Self::Small | Self::Auto => (48, 32),
+        }
+    }
+
+    /// Returns the baseline alpha multiplier relative to the embedded `bg_{48,96}.alpha` map.
+    pub const fn default_alpha_scale(self) -> f32 {
+        match self {
+            Self::Banana3 => BANANA3_ALPHA_SCALE,
+            Self::Small | Self::Large | Self::Auto => 1.0,
+        }
+    }
+}
 
 /// Corner where the Gemini sparkle watermark is located.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -22,17 +84,45 @@ pub enum GeminiCorner {
 /// Watermark removal algorithm mode.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GeminiRemoveMode {
-    /// Auto-detects the 4-point sparkle (including resized images) and restores pixels via Reverse Alpha Blending.
+    /// Auto-detects the 4-point sparkle (including Banana 3 & resized images) and restores via Reverse Alpha Blending.
     #[default]
     Auto,
     /// Fully inpaints the feathered box ROI from its surrounding border ring.
     Inpaint,
 }
 
+/// Diagnostic result from Gemini watermark detection & removal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GeminiDetectionReport {
+    pub detected: bool,
+    pub applied: bool,
+    pub score: f32,
+    pub resolved_size: GeminiSizePreset,
+    pub rect: EditCropRect,
+    pub template_corr: f32,
+    pub diff_corr: f32,
+}
+
 /// Parameters controlling Gemini corner logo/watermark removal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GeminiWatermarkParams {
-    /// When `true`, auto-detects Gemini's sparkle size & position in the selected corner.
+    /// Preset size (`Auto`, `Banana3`, `Small`, `Large`).
+    pub size_preset: GeminiSizePreset,
+    /// When `true`, only removes when watermark is detected above threshold (unless `force` is `true`).
+    pub auto_detect: bool,
+    /// Forces removal even if auto-detect does not trigger.
+    pub force: bool,
+    /// Watermark luminance value (`128..=255`, default `255`).
+    pub logo_value: u8,
+    /// Opacity / alpha multiplier percentage (`50..=150`, default `100`).
+    pub alpha_scale_pct: u16,
+    /// Horizontal pixel offset from nominal corner ROI (`-64..=64`, default `0`).
+    pub offset_x: i32,
+    /// Vertical pixel offset from nominal corner ROI (`-64..=64`, default `0`).
+    pub offset_y: i32,
+    /// Number of reverse-alpha passes (`1..=3`, default `1`).
+    pub passes: u8,
+    /// When `true`, uses preset/auto ROI; when `false`, uses manual `size_px`/`margin_x`/`margin_y`.
     pub auto_region: bool,
     pub corner: GeminiCorner,
     /// Manual square ROI size in pixels (used when `auto_region == false`).
@@ -41,7 +131,7 @@ pub struct GeminiWatermarkParams {
     pub margin_x: u32,
     /// Manual vertical margin from corner edge in pixels.
     pub margin_y: u32,
-    /// Reconstruction strength (`1..=100`, default `100`).
+    /// Reconstruction strength (`0..=100`, default `100`).
     pub strength: u8,
     pub mode: GeminiRemoveMode,
 }
@@ -49,9 +139,17 @@ pub struct GeminiWatermarkParams {
 impl Default for GeminiWatermarkParams {
     fn default() -> Self {
         Self {
+            size_preset: GeminiSizePreset::Auto,
+            auto_detect: true,
+            force: false,
+            logo_value: 255,
+            alpha_scale_pct: 100,
+            offset_x: 0,
+            offset_y: 0,
+            passes: 1,
             auto_region: true,
             corner: GeminiCorner::BottomRight,
-            size_px: 64,
+            size_px: 48,
             margin_x: 32,
             margin_y: 32,
             strength: 100,
@@ -60,75 +158,218 @@ impl Default for GeminiWatermarkParams {
     }
 }
 
+/// Computes a corner-anchored square ROI with signed pixel offset, clamped to image bounds.
+pub(crate) fn compute_corner_roi(
+    img_w: u32,
+    img_h: u32,
+    corner: GeminiCorner,
+    size: u32,
+    margin_x: u32,
+    margin_y: u32,
+    offset: (i32, i32),
+) -> EditCropRect {
+    let iw = img_w.max(1);
+    let ih = img_h.max(1);
+    let sz = size.min(iw).min(ih).max(1);
+    let max_x = iw.saturating_sub(sz) as i32;
+    let max_y = ih.saturating_sub(sz) as i32;
+    let mx = margin_x as i32;
+    let my = margin_y as i32;
+
+    let (base_x, base_y) = match corner {
+        GeminiCorner::BottomRight => (iw as i32 - sz as i32 - mx, ih as i32 - sz as i32 - my),
+        GeminiCorner::BottomLeft => (mx, ih as i32 - sz as i32 - my),
+        GeminiCorner::TopRight => (iw as i32 - sz as i32 - mx, my),
+        GeminiCorner::TopLeft => (mx, my),
+    };
+    let x = (base_x + offset.0).clamp(0, max_x) as u32;
+    let y = (base_y + offset.1).clamp(0, max_y) as u32;
+    clamp_crop_rect(EditCropRect { x, y, width: sz, height: sz }, iw, ih)
+}
+
 /// Computes the nominal target ROI rectangle in image pixels for Gemini watermark removal.
 ///
-/// Follows Gemini's standard layout when `auto_region == true`:
-/// - Images `> 1024 px` on both axes: `96x96` sparkle with `64 px` margin (`104x104` padded overlay).
-/// - Smaller images: `48x48` sparkle with `32 px` margin (`56x56` padded overlay).
+/// Follows Photon Painter's exact preset layout when `auto_region == true`:
+/// - `Banana3`: `48×48` sparkle with `96 px` margin.
+/// - `Large` (or `Auto` on `> 1024×1024`): `96×96` sparkle with `64 px` margin.
+/// - `Small` (or `Auto` on `<= 1024`): `48×48` sparkle with `32 px` margin.
 pub fn compute_gemini_roi(img_w: u32, img_h: u32, params: &GeminiWatermarkParams) -> EditCropRect {
     let iw = img_w.max(1);
     let ih = img_h.max(1);
     let (raw_size, raw_mx, raw_my) = if params.auto_region {
-        if iw > 1024 && ih > 1024 {
-            (104, 60, 60)
-        } else if iw >= 256 && ih >= 256 {
-            (56, 28, 28)
-        } else {
-            let s = (iw.min(ih) / 5).clamp(8, 56);
-            let m = (s / 2).min(28);
-            (s, m, m)
-        }
+        let (dim, margin) = params.size_preset.resolve(iw, ih).metrics();
+        (dim, margin, margin)
     } else {
         (params.size_px.clamp(8, 512), params.margin_x.min(512), params.margin_y.min(512))
     };
+    compute_corner_roi(iw, ih, params.corner, raw_size, raw_mx, raw_my, (params.offset_x, params.offset_y))
+}
 
-    let size = raw_size.min(iw).min(ih).max(1);
-    let mx = raw_mx.min(iw.saturating_sub(size));
-    let my = raw_my.min(ih.saturating_sub(size));
-
-    let (x, y) = match params.corner {
-        GeminiCorner::BottomRight => (iw.saturating_sub(size + mx), ih.saturating_sub(size + my)),
-        GeminiCorner::BottomLeft => (mx, ih.saturating_sub(size + my)),
-        GeminiCorner::TopRight => (iw.saturating_sub(size + mx), my),
-        GeminiCorner::TopLeft => (mx, my),
+/// Removes the Gemini corner sparkle watermark from an RGBA8 buffer, returning `(cleaned, report)`.
+pub fn remove_gemini_watermark_with_report(
+    width: u32,
+    height: u32,
+    mut rgba: Vec<u8>,
+    params: &GeminiWatermarkParams,
+) -> Result<(Vec<u8>, GeminiDetectionReport)> {
+    let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
+    if rgba.len() != expected {
+        return Err(EngineError::Failed("invalid image buffer dimensions".to_string()));
+    }
+    let nominal_roi = compute_gemini_roi(width, height, params);
+    let mut report = GeminiDetectionReport {
+        detected: false,
+        applied: false,
+        score: 0.0,
+        resolved_size: params.size_preset.resolve(width, height),
+        rect: nominal_roi,
+        template_corr: 0.0,
+        diff_corr: 0.0,
     };
-    clamp_crop_rect(EditCropRect { x, y, width: size, height: size }, iw, ih)
+    if width < 8 || height < 8 || params.strength == 0 {
+        return Ok((rgba, report));
+    }
+
+    if params.mode == GeminiRemoveMode::Auto {
+        let tpl_report = templates::detect_and_remove(width, height, &mut rgba, params);
+        if tpl_report.applied {
+            return Ok((rgba, tpl_report));
+        }
+        report = tpl_report;
+
+        // Multi-scale fallback for resized images (Auto preset) or custom non-48/96 manual ROIs.
+        if params.auto_region && params.size_preset == GeminiSizePreset::Auto {
+            if let Some(found) = resized::detect_gemini_roi(width, height, &rgba, params.corner) {
+                let max_x = width.saturating_sub(found.width) as i32;
+                let max_y = height.saturating_sub(found.height) as i32;
+                let shifted = clamp_crop_rect(
+                    EditCropRect {
+                        x: (found.x as i32 + params.offset_x).clamp(0, max_x) as u32,
+                        y: (found.y as i32 + params.offset_y).clamp(0, max_y) as u32,
+                        width: found.width,
+                        height: found.height,
+                    },
+                    width,
+                    height,
+                );
+                adaptive::apply_reverse_alpha(width, height, &mut rgba, shifted, params);
+                report.detected = true;
+                report.applied = true;
+                report.rect = shifted;
+            }
+        } else if !params.auto_region {
+            adaptive::apply_reverse_alpha(width, height, &mut rgba, nominal_roi, params);
+            report.applied = true;
+            report.rect = nominal_roi;
+        }
+        return Ok((rgba, report));
+    }
+
+    inpaint::apply_harmonic_inpaint(width, height, &mut rgba, nominal_roi, params.strength);
+    report.applied = true;
+    report.rect = nominal_roi;
+    Ok((rgba, report))
 }
 
 /// Removes the Gemini corner sparkle watermark from an RGBA8 buffer, returning a new RGBA8 buffer.
 pub fn remove_gemini_watermark_rgba(
     width: u32,
     height: u32,
-    mut rgba: Vec<u8>,
+    rgba: Vec<u8>,
     params: &GeminiWatermarkParams,
 ) -> Result<Vec<u8>> {
-    let expected = (width as usize).saturating_mul(height as usize).saturating_mul(4);
-    if rgba.len() != expected {
+    let (cleaned, _) = remove_gemini_watermark_with_report(width, height, rgba, params)?;
+    Ok(cleaned)
+}
+
+/// Runs Gemini watermark removal on the full-resolution corner (without cloning the full buffer)
+/// and blits only the cleaned ROI onto the downscaled overview buffer for 1:1-accurate live preview.
+pub fn remove_gemini_watermark_for_preview(
+    full: (u32, u32, &[u8]),
+    overview: (u32, u32, Vec<u8>),
+    params: &GeminiWatermarkParams,
+) -> Result<(Vec<u8>, GeminiDetectionReport)> {
+    let (fw, fh, full_rgba) = full;
+    let (ov_w, ov_h, mut ov_rgba) = overview;
+    if fw == ov_w && fh == ov_h {
+        return remove_gemini_watermark_with_report(ov_w, ov_h, ov_rgba, params);
+    }
+    let full_expected = (fw as usize).saturating_mul(fh as usize).saturating_mul(4);
+    let ov_expected = (ov_w as usize).saturating_mul(ov_h as usize).saturating_mul(4);
+    if full_rgba.len() != full_expected || ov_rgba.len() != ov_expected {
         return Err(EngineError::Failed("invalid image buffer dimensions".to_string()));
     }
-    if width < 8 || height < 8 || params.strength == 0 {
-        return Ok(rgba);
+
+    let nominal = compute_gemini_roi(fw, fh, params);
+    let need_w = nominal
+        .width
+        .saturating_add(params.margin_x)
+        .saturating_add(params.offset_x.unsigned_abs())
+        .saturating_add(64)
+        .max(280);
+    let need_h = nominal
+        .height
+        .saturating_add(params.margin_y)
+        .saturating_add(params.offset_y.unsigned_abs())
+        .saturating_add(64)
+        .max(280);
+    let cw = fw.min(need_w);
+    let ch = fh.min(need_h);
+    let cx0 = match params.corner {
+        GeminiCorner::BottomRight | GeminiCorner::TopRight => fw.saturating_sub(cw),
+        GeminiCorner::BottomLeft | GeminiCorner::TopLeft => 0,
+    };
+    let cy0 = match params.corner {
+        GeminiCorner::BottomRight | GeminiCorner::BottomLeft => fh.saturating_sub(ch),
+        GeminiCorner::TopRight | GeminiCorner::TopLeft => 0,
+    };
+
+    let mut corner_rgba = vec![0u8; (cw as usize) * (ch as usize) * 4];
+    for y in 0..ch as usize {
+        let src_off = ((cy0 as usize + y) * fw as usize + cx0 as usize) * 4;
+        let dst_off = y * cw as usize * 4;
+        corner_rgba[dst_off..dst_off + cw as usize * 4].copy_from_slice(&full_rgba[src_off..src_off + cw as usize * 4]);
     }
 
-    if params.mode == GeminiRemoveMode::Auto {
-        if templates::remove(width, height, &mut rgba, params) {
-            return Ok(rgba);
-        }
-        let roi = if params.auto_region {
-            let Some(found) = resized::detect_gemini_roi(width, height, &rgba, params.corner) else {
-                return Ok(rgba);
-            };
-            found
-        } else {
-            compute_gemini_roi(width, height, params)
-        };
-        adaptive::apply_reverse_alpha(width, height, &mut rgba, roi, params.strength);
-        return Ok(rgba);
+    let mut corner_params = *params;
+    if corner_params.size_preset == GeminiSizePreset::Auto && (!corner_params.auto_detect || corner_params.force) {
+        corner_params.size_preset = GeminiSizePreset::Auto.resolve(fw, fh);
     }
-    let roi = compute_gemini_roi(width, height, params);
-    inpaint::apply_harmonic_inpaint(width, height, &mut rgba, roi, params.strength);
-    Ok(rgba)
+
+    let (cleaned_corner, mut report) = remove_gemini_watermark_with_report(cw, ch, corner_rgba, &corner_params)?;
+    let local_rect = report.rect;
+    report.rect = EditCropRect {
+        x: local_rect.x.saturating_add(cx0),
+        y: local_rect.y.saturating_add(cy0),
+        width: local_rect.width,
+        height: local_rect.height,
+    };
+
+    if report.applied && local_rect.width > 0 && local_rect.height > 0 {
+        let sx = f64::from(ov_w) / f64::from(fw.max(1));
+        let sy = f64::from(ov_h) / f64::from(fh.max(1));
+        let pad = 6u32;
+        let ox0 = ((f64::from(report.rect.x.saturating_sub(pad)) * sx).floor() as u32).min(ov_w);
+        let oy0 = ((f64::from(report.rect.y.saturating_sub(pad)) * sy).floor() as u32).min(ov_h);
+        let ox1 = ((f64::from(report.rect.x.saturating_add(report.rect.width).saturating_add(pad)) * sx).ceil() as u32)
+            .min(ov_w);
+        let oy1 = ((f64::from(report.rect.y.saturating_add(report.rect.height).saturating_add(pad)) * sy).ceil()
+            as u32)
+            .min(ov_h);
+        for oy in oy0..oy1 {
+            let fy = (((f64::from(oy) + 0.5) / sy).floor() as u32).clamp(cy0, cy0 + ch - 1) - cy0;
+            for ox in ox0..ox1 {
+                let fx = (((f64::from(ox) + 0.5) / sx).floor() as u32).clamp(cx0, cx0 + cw - 1) - cx0;
+                let src = (fy as usize * cw as usize + fx as usize) * 4;
+                let dst = (oy as usize * ov_w as usize + ox as usize) * 4;
+                ov_rgba[dst..dst + 4].copy_from_slice(&cleaned_corner[src..src + 4]);
+            }
+        }
+    }
+
+    Ok((ov_rgba, report))
 }
+
 /// Removes Gemini watermark and encodes into `fmt` (`png`, `jpeg`, `webp`, `bmp`, `tiff`, `pdf`).
 pub fn remove_gemini_watermark_and_encode(
     width: u32,
@@ -150,15 +391,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn auto_roi_scales_for_large_and_standard_images() {
+    fn auto_roi_matches_photon_painter_presets_and_offsets() {
         let params = GeminiWatermarkParams::default();
         let small = compute_gemini_roi(1024, 1024, &params);
-        assert_eq!((small.width, small.height), (56, 56));
-        assert_eq!((small.x, small.y), (1024 - 56 - 28, 1024 - 56 - 28));
+        assert_eq!((small.width, small.height), (48, 48));
+        assert_eq!((small.x, small.y), (1024 - 48 - 32, 1024 - 48 - 32));
 
         let large = compute_gemini_roi(2048, 2048, &params);
-        assert_eq!((large.width, large.height), (104, 104));
-        assert_eq!((large.x, large.y), (2048 - 104 - 60, 2048 - 104 - 60));
+        assert_eq!((large.width, large.height), (96, 96));
+        assert_eq!((large.x, large.y), (2048 - 96 - 64, 2048 - 96 - 64));
+
+        let b3 = GeminiWatermarkParams {
+            size_preset: GeminiSizePreset::Banana3,
+            offset_x: -6,
+            offset_y: 4,
+            ..Default::default()
+        };
+        let b3_roi = compute_gemini_roi(1200, 1200, &b3);
+        assert_eq!((b3_roi.width, b3_roi.height), (48, 48));
+        assert_eq!((b3_roi.x, b3_roi.y), (1200 - 48 - 96 - 6, 1200 - 48 - 96 + 4));
     }
 
     #[test]
@@ -184,11 +435,58 @@ mod tests {
         }
 
         let params = GeminiWatermarkParams::default();
-        let cleaned = remove_gemini_watermark_rgba(w, h, rgba, &params)?;
+        let (cleaned, report) = remove_gemini_watermark_with_report(w, h, rgba, &params)?;
+        assert!(report.detected && report.applied);
         let center_idx = ((oy + sz / 2) * w as usize + (ox + sz / 2)) * 4;
         for c in 0..3 {
             let err = (i16::from(cleaned[center_idx + c]) - i16::from(bg[c])).abs();
             assert!(err <= 4, "channel {c} residual error too high: {err}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn detects_resized_sparkle_overlapping_high_contrast_line_art() -> Result<()> {
+        let (w, h) = (300u32, 300u32);
+        let bg = [225u8, 220, 212, 255];
+        let mut rgba = bg.repeat((w * h) as usize);
+        // Draw a strong high-contrast white shape with thick black outline overlapping left side of star
+        for y in 0..h {
+            for x in 0..w {
+                let idx = ((y * w + x) as usize) * 4;
+                if x < 185 && y > 160 && y < 245 {
+                    let on_border = x >= 182 || y <= 163 || y >= 242;
+                    let col = if on_border { [20u8, 20, 25, 255] } else { [248u8, 248, 250, 255] };
+                    rgba[idx..idx + 4].copy_from_slice(&col);
+                }
+            }
+        }
+        // Stamp an 80x80 resized Gemini sparkle at margin (52, 52) -> (168, 168)
+        let sz = 80usize;
+        let ox = w as usize - sz - 52;
+        let oy = h as usize - sz - 52;
+        let alpha = resized::build_gemini_star_alpha(sz);
+        for y in 0..sz {
+            for x in 0..sz {
+                let a = alpha[y * sz + x] * 0.85;
+                if a > 0.001 {
+                    let idx = ((oy + y) * w as usize + (ox + x)) * 4;
+                    for c in 0..3 {
+                        rgba[idx + c] =
+                            (f32::from(rgba[idx + c]) * (1.0 - a) + 255.0 * a).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+        }
+
+        let (cleaned, report) = remove_gemini_watermark_with_report(w, h, rgba, &GeminiWatermarkParams::default())?;
+        assert!(report.detected && report.applied, "expected resized sparkle detection over line art");
+        assert!(report.rect.width.abs_diff(80) <= 4, "got width {}", report.rect.width);
+        // Check a point in the clean right half of the star recovered back to beige background
+        let check_idx = ((oy + 40) * w as usize + (ox + 58)) * 4;
+        for c in 0..3 {
+            let err = (i16::from(cleaned[check_idx + c]) - i16::from(bg[c])).abs();
+            assert!(err <= 6, "channel {c} residual error too high: {err}");
         }
         Ok(())
     }

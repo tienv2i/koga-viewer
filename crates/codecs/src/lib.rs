@@ -40,8 +40,9 @@ pub use encode::{
     rotate_rgba_quadrant, save_rgba8_png,
 };
 pub use gemini_dewatermark::{
-    GeminiCorner, GeminiRemoveMode, GeminiWatermarkParams, compute_gemini_roi, remove_gemini_watermark_and_encode,
-    remove_gemini_watermark_rgba,
+    GeminiCorner, GeminiDetectionReport, GeminiRemoveMode, GeminiSizePreset, GeminiWatermarkParams, compute_gemini_roi,
+    remove_gemini_watermark_and_encode, remove_gemini_watermark_for_preview, remove_gemini_watermark_rgba,
+    remove_gemini_watermark_with_report,
 };
 pub use icns::decode_icns_from_bytes;
 pub use mime::{SUPPORTED_IMAGE_MIME_TYPES, detect_mime_type, mime_from_extension};

@@ -325,10 +325,15 @@ fn render_gemini_region_overlay<'a>(
     let img_y = (bounds.height - draw_h) * 0.5 + snap.viewer.pan[1];
 
     let mut live_params = snap.gemini.to_params();
+    live_params.offset_x = snap.gemini_draft_offset_x;
+    live_params.offset_y = snap.gemini_draft_offset_y;
     live_params.size_px = snap.gemini_draft_size;
     live_params.margin_x = snap.gemini_draft_mx;
     live_params.margin_y = snap.gemini_draft_my;
-    let roi = koga_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params);
+    let roi = snap
+        .gemini_report
+        .filter(|r| snap.gemini.enabled && (r.applied || r.detected))
+        .map_or_else(|| koga_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params), |r| r.rect);
 
     let rect = Rectangle::new(
         Point::new(img_x + roi.x as f32 * zoom, img_y + roi.y as f32 * zoom),

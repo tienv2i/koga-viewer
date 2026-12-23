@@ -4,8 +4,9 @@
 use iced::Point;
 use iced::widget::image::Handle;
 use koga_viewer_engine::{
-    CommandInvocation, EditAnchor9, EditCropRect, ExtraToolKind, GeminiWatermarkParams, GeminiWatermarkState,
-    QuickEditPipeline, QuickEditState, QuickEditTab, ViewerState, apply_quick_edit_rgba, remove_gemini_watermark_rgba,
+    CommandInvocation, EditAnchor9, EditCropRect, ExtraToolKind, GeminiDetectionReport, GeminiWatermarkParams,
+    GeminiWatermarkState, QuickEditPipeline, QuickEditState, QuickEditTab, ViewerState, apply_quick_edit_rgba,
+    remove_gemini_watermark_for_preview, remove_gemini_watermark_with_report,
 };
 use koga_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
 use koga_viewer_ui_kit::{
@@ -46,6 +47,10 @@ pub struct QuickEditController {
     crop_drag_start: Point,
     crop_drag_initial: [u32; 4],
     // Gemini draft sliders for smooth 60fps interaction before commit on release
+    pub gemini_draft_logo_value: u8,
+    pub gemini_draft_alpha_scale: u16,
+    pub gemini_draft_offset_x: i32,
+    pub gemini_draft_offset_y: i32,
     pub gemini_draft_strength: u8,
     pub gemini_draft_size: u32,
     pub gemini_draft_mx: u32,
@@ -57,6 +62,7 @@ pub struct QuickEditController {
     preview_handle: Option<(u32, u32, Handle)>,
     gemini_key: Option<GeminiCacheKey>,
     gemini_preview_handle: Option<Handle>,
+    gemini_report: Option<GeminiDetectionReport>,
 }
 
 impl Default for QuickEditController {
@@ -75,8 +81,12 @@ impl Default for QuickEditController {
             active_crop_handle: None,
             crop_drag_start: Point::ORIGIN,
             crop_drag_initial: [0, 0, 1, 1],
+            gemini_draft_logo_value: 255,
+            gemini_draft_alpha_scale: 100,
+            gemini_draft_offset_x: 0,
+            gemini_draft_offset_y: 0,
             gemini_draft_strength: 100,
-            gemini_draft_size: 64,
+            gemini_draft_size: 48,
             gemini_draft_mx: 32,
             gemini_draft_my: 32,
             last_image_gen: 0,
@@ -86,6 +96,7 @@ impl Default for QuickEditController {
             preview_handle: None,
             gemini_key: None,
             gemini_preview_handle: None,
+            gemini_report: None,
         }
     }
 }
@@ -137,6 +148,10 @@ impl QuickEditController {
             }
             if gen_changed || gemini_changed {
                 self.last_gemini_synced = snap.gemini.clone();
+                self.gemini_draft_logo_value = snap.gemini.logo_value;
+                self.gemini_draft_alpha_scale = snap.gemini.alpha_scale_pct;
+                self.gemini_draft_offset_x = snap.gemini.offset_x;
+                self.gemini_draft_offset_y = snap.gemini.offset_y;
                 self.gemini_draft_strength = snap.gemini.strength;
                 self.gemini_draft_size = snap.gemini.size_px;
                 self.gemini_draft_mx = snap.gemini.margin_x;
@@ -150,6 +165,7 @@ impl QuickEditController {
             self.preview_handle = None;
             self.gemini_key = None;
             self.gemini_preview_handle = None;
+            self.gemini_report = None;
             self.active_crop_handle = None;
             self.crop_hover_handle = None;
         }
@@ -162,10 +178,15 @@ impl QuickEditController {
         snap.pad_hex_text = self.pad_hex_text.clone();
         snap.pad_draft_color = self.pad_draft_color;
         snap.crop_hover_handle = self.active_crop_handle.or(self.crop_hover_handle);
+        snap.gemini_draft_logo_value = self.gemini_draft_logo_value;
+        snap.gemini_draft_alpha_scale = self.gemini_draft_alpha_scale;
+        snap.gemini_draft_offset_x = self.gemini_draft_offset_x;
+        snap.gemini_draft_offset_y = self.gemini_draft_offset_y;
         snap.gemini_draft_strength = self.gemini_draft_strength;
         snap.gemini_draft_size = self.gemini_draft_size;
         snap.gemini_draft_mx = self.gemini_draft_mx;
         snap.gemini_draft_my = self.gemini_draft_my;
+        snap.gemini_report = self.gemini_report;
         snap.edit_preview_handle = if self.compare_original { None } else { self.preview_handle.clone() };
         snap.gemini_preview_handle = if self.compare_original { None } else { self.gemini_preview_handle.clone() };
     }
@@ -340,14 +361,20 @@ impl QuickEditController {
         let Some(img) = &viewer.image else {
             self.gemini_key = None;
             self.gemini_preview_handle = None;
+            self.gemini_report = None;
             return;
         };
         if !gm.enabled {
             self.gemini_key = None;
             self.gemini_preview_handle = None;
+            self.gemini_report = None;
             return;
         }
         let mut live_params = gm.to_params();
+        live_params.logo_value = self.gemini_draft_logo_value;
+        live_params.alpha_scale_pct = self.gemini_draft_alpha_scale;
+        live_params.offset_x = self.gemini_draft_offset_x;
+        live_params.offset_y = self.gemini_draft_offset_y;
         live_params.strength = self.gemini_draft_strength;
         live_params.size_px = self.gemini_draft_size;
         live_params.margin_x = self.gemini_draft_mx;
@@ -360,18 +387,19 @@ impl QuickEditController {
 
         let ov_w = img.overview_width.max(1);
         let ov_h = img.overview_height.max(1);
-        let scale = (f64::from(ov_w) / f64::from(img.width.max(1)))
-            .min(f64::from(ov_h) / f64::from(img.height.max(1)))
-            .min(1.0);
-        let mut ov_params = live_params;
-        if !ov_params.auto_region {
-            ov_params.size_px = ((f64::from(ov_params.size_px) * scale).round() as u32).max(8);
-            ov_params.margin_x = (f64::from(ov_params.margin_x) * scale).round() as u32;
-            ov_params.margin_y = (f64::from(ov_params.margin_y) * scale).round() as u32;
-        }
+        let res = if let Some(lvl0) = img.pyramid.as_ref().and_then(|pyr| pyr.first()) {
+            remove_gemini_watermark_for_preview(
+                (lvl0.width, lvl0.height, lvl0.rgba8.as_ref()),
+                (ov_w, ov_h, img.rgba8.as_ref().clone()),
+                &live_params,
+            )
+        } else {
+            remove_gemini_watermark_with_report(ov_w, ov_h, img.rgba8.as_ref().clone(), &live_params)
+        };
 
-        if let Ok(cleaned) = remove_gemini_watermark_rgba(ov_w, ov_h, img.rgba8.as_ref().clone(), &ov_params) {
+        if let Ok((cleaned, report)) = res {
             self.gemini_preview_handle = Some(Handle::from_rgba(ov_w, ov_h, cleaned));
+            self.gemini_report = Some(report);
             self.gemini_key = Some(key);
         }
     }
@@ -549,6 +577,60 @@ impl QuickEditController {
             GeminiMsg::SetMode(mode) => QuickEditAction::Dispatch(
                 "gemini.mode".to_string(),
                 CommandInvocation::new("viewer.gemini.setParams", json!({ "mode": mode.as_str() })),
+            ),
+            GeminiMsg::SetSizePreset(preset) => QuickEditAction::Dispatch(
+                "gemini.size_preset".to_string(),
+                CommandInvocation::new("viewer.gemini.setParams", json!({ "size_preset": preset.as_str() })),
+            ),
+            GeminiMsg::SetAutoDetect(auto_detect) => QuickEditAction::Dispatch(
+                "gemini.auto_detect".to_string(),
+                CommandInvocation::new("viewer.gemini.setParams", json!({ "auto_detect": auto_detect })),
+            ),
+            GeminiMsg::SetForce(force) => QuickEditAction::Dispatch(
+                "gemini.force".to_string(),
+                CommandInvocation::new("viewer.gemini.setParams", json!({ "force": force })),
+            ),
+            GeminiMsg::LogoValueChanged(v) => {
+                self.gemini_draft_logo_value = v;
+                QuickEditAction::None
+            }
+            GeminiMsg::LogoValueRelease => QuickEditAction::Dispatch(
+                "gemini.logo_value".to_string(),
+                CommandInvocation::new(
+                    "viewer.gemini.setParams",
+                    json!({ "logo_value": self.gemini_draft_logo_value }),
+                ),
+            ),
+            GeminiMsg::AlphaScaleChanged(v) => {
+                self.gemini_draft_alpha_scale = v;
+                QuickEditAction::None
+            }
+            GeminiMsg::AlphaScaleRelease => QuickEditAction::Dispatch(
+                "gemini.alpha_scale".to_string(),
+                CommandInvocation::new(
+                    "viewer.gemini.setParams",
+                    json!({ "alpha_scale_pct": self.gemini_draft_alpha_scale }),
+                ),
+            ),
+            GeminiMsg::OffsetXChanged(v) => {
+                self.gemini_draft_offset_x = v;
+                QuickEditAction::None
+            }
+            GeminiMsg::OffsetXRelease => QuickEditAction::Dispatch(
+                "gemini.offset_x".to_string(),
+                CommandInvocation::new("viewer.gemini.setParams", json!({ "offset_x": self.gemini_draft_offset_x })),
+            ),
+            GeminiMsg::OffsetYChanged(v) => {
+                self.gemini_draft_offset_y = v;
+                QuickEditAction::None
+            }
+            GeminiMsg::OffsetYRelease => QuickEditAction::Dispatch(
+                "gemini.offset_y".to_string(),
+                CommandInvocation::new("viewer.gemini.setParams", json!({ "offset_y": self.gemini_draft_offset_y })),
+            ),
+            GeminiMsg::SetPasses(passes) => QuickEditAction::Dispatch(
+                "gemini.passes".to_string(),
+                CommandInvocation::new("viewer.gemini.setParams", json!({ "passes": passes })),
             ),
             GeminiMsg::SetAutoRegion(auto_region) => QuickEditAction::Dispatch(
                 "gemini.auto_region".to_string(),

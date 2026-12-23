@@ -18,21 +18,22 @@ use koga_viewer_engine_core::registry::Install;
 pub use bg_remove::{BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, RembgModelKind, bg_remove_table};
 pub use controls::install_viewer_controls;
 pub use export::{compute_startup_window_size, resolve_startup_path};
-pub use gemini::{GeminiCornerKind, GeminiModeKind, GeminiWatermarkState, gemini_table};
+pub use gemini::{GeminiCornerKind, GeminiModeKind, GeminiSizeKind, GeminiWatermarkState, gemini_table};
 pub use handlers::{enable_async_decode, enable_async_decode_with, viewer_table};
 pub use koga_viewer_codecs::{
     Anchor9, BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, DecodeBudget, DecodedImageData,
-    EDGE_NAV_ZONE_WIDTH, EditCropRect, GeminiCorner, GeminiRemoveMode, GeminiWatermarkParams, LAMA_APPROX_SIZE_MB,
-    LAMA_MODEL_FILE, MipLevel, OnnxModelSpec, PadFill, PadMargins, PaddedTileRgba, QuickEditPipeline, RembgModel,
-    ResampleFilter, ResizeFitMode, SUPPORTED_IMAGE_MIME_TYPES, TILE_CONTENT_PX, TILE_GUARD_PX, TILE_SIZE_PX,
-    WatermarkMethod, WatermarkRegion, WatermarkRemoveParams, WatermarkShape, apply_quick_edit_and_encode,
-    apply_quick_edit_rgba, build_mip_pyramid, choose_lod, clamp_crop_rect, compute_edge_nav_overlap,
-    compute_fit_pad_rect, compute_gemini_roi, compute_output_dimensions, decode_file_with_budget, delete_lama_model,
-    delete_onnx_model, detect_mime_type, download_lama_model, download_onnx_model, extract_padded_tile_rgba8,
-    is_lama_model_downloaded, is_onnx_model_downloaded, lama_model_path, mime_from_extension, model_spec,
-    onnx_model_path, onnx_models_dir, onnx_models_display_dir, remove_background_and_encode, remove_background_rgba,
-    remove_gemini_watermark_and_encode, remove_gemini_watermark_rgba, remove_watermarks_and_encode,
-    remove_watermarks_rgba, rotated_dimensions,
+    EDGE_NAV_ZONE_WIDTH, EditCropRect, GeminiCorner, GeminiDetectionReport, GeminiRemoveMode, GeminiSizePreset,
+    GeminiWatermarkParams, LAMA_APPROX_SIZE_MB, LAMA_MODEL_FILE, MipLevel, OnnxModelSpec, PadFill, PadMargins,
+    PaddedTileRgba, QuickEditPipeline, RembgModel, ResampleFilter, ResizeFitMode, SUPPORTED_IMAGE_MIME_TYPES,
+    TILE_CONTENT_PX, TILE_GUARD_PX, TILE_SIZE_PX, WatermarkMethod, WatermarkRegion, WatermarkRemoveParams,
+    WatermarkShape, apply_quick_edit_and_encode, apply_quick_edit_rgba, build_mip_pyramid, choose_lod, clamp_crop_rect,
+    compute_edge_nav_overlap, compute_fit_pad_rect, compute_gemini_roi, compute_output_dimensions,
+    decode_file_with_budget, delete_lama_model, delete_onnx_model, detect_mime_type, download_lama_model,
+    download_onnx_model, extract_padded_tile_rgba8, is_lama_model_downloaded, is_onnx_model_downloaded,
+    lama_model_path, mime_from_extension, model_spec, onnx_model_path, onnx_models_dir, onnx_models_display_dir,
+    remove_background_and_encode, remove_background_rgba, remove_gemini_watermark_and_encode,
+    remove_gemini_watermark_for_preview, remove_gemini_watermark_rgba, remove_gemini_watermark_with_report,
+    remove_watermarks_and_encode, remove_watermarks_rgba, rotated_dimensions,
 };
 pub use quick_edit::{
     CropSpec, EditAnchor9, EditFitMode, EditResampleFilter, QuickEditState, QuickEditTab, quick_edit_table,
