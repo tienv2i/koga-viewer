@@ -5,7 +5,7 @@
 
 use std::f32::consts::TAU;
 
-use koga_viewer_engine_ui::{IconId, Rgba8};
+use photon_image_viewer_engine_ui::{IconId, Rgba8};
 
 /// Normalized `[0.0..1.0]` vector primitive for shared cross-backend icon rendering.
 #[derive(Clone, Copy, Debug, PartialEq)]

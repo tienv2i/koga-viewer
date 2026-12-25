@@ -1,6 +1,6 @@
 //! Native Rust LaMa ONNX (`ort`) AI inpainting for Watermark Remover (`L1`, zero GUI, `unsafe_code = "forbid"`).
 //!
-//! Downloads `lama_fp32.onnx` (~198 MB) into `~/.config/koga-viewer/models/` (shared with Background Remover)
+//! Downloads `lama_fp32.onnx` (~198 MB) into `~/.config/photon-image-viewer/models/` (shared with Background Remover)
 //! and caches the active [`ort::session::Session`] in memory. Uses context-cropped `512×512` inference
 //! so even small watermarks on 4K images are reconstructed at full local sharpness.
 
@@ -11,7 +11,7 @@ use std::sync::{Mutex, OnceLock};
 
 use image::imageops::{FilterType, resize};
 use image::{GrayImage, RgbaImage};
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -239,7 +239,7 @@ fn run_lama_512(cw: u32, ch: u32, crop_rgba: &[u8], crop_mask: &[u8]) -> Result<
         lama_cache().lock().map_err(|_| EngineError::Failed("LaMa session cache lock poisoned".to_string()))?;
     if guard.env.is_none() {
         let env = ort::init()
-            .with_name("koga-viewer")
+            .with_name("photon-image-viewer")
             .build()
             .map_err(|e| EngineError::Failed(format!("failed initializing ONNX Runtime environment: {e}")))?;
         guard.env = Some(env);

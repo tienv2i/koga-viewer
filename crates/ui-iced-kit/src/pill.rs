@@ -6,8 +6,8 @@ use std::sync::{Mutex, OnceLock};
 use iced::widget::image::Handle;
 use iced::widget::{button, center, container, image, row, space, text, tooltip};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Shadow, Vector};
-use koga_viewer_engine_ui::{ButtonVariant, IconId, Rgba8};
-use koga_viewer_ui_kit::{
+use photon_image_viewer_engine_ui::{ButtonVariant, IconId, Rgba8};
+use photon_image_viewer_ui_kit::{
     ButtonInteractState, ButtonModel, PillActionItem, PillBarMetrics, PillBarSpec, rasterize_icon_rgba,
     resolve_button_style,
 };

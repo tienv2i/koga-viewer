@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub use koga_viewer_codecs::MipLevel;
+pub use photon_image_viewer_codecs::MipLevel;
 use serde::{Deserialize, Serialize};
 
 /// Non-blocking image decode lifecycle tracked in [`ViewerState`].

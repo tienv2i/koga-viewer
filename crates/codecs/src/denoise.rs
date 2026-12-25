@@ -6,7 +6,7 @@
 //! - `Balanced`: 2-level Haar wavelet soft-thresholding on luma + chroma smoothing
 
 use image::RgbaImage;
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 use crate::encode::encode_rgba_image;
 

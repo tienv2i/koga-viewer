@@ -1,6 +1,6 @@
 # Benchmark & Sample Image Generator
 
-Thư mục này chứa script và ảnh mẫu phục vụ đo hiệu năng giải mã, tiled LOD và cuộn/zoom ảnh khổ lớn của `koga-viewer`.
+Thư mục này chứa script và ảnh mẫu phục vụ đo hiệu năng giải mã, tiled LOD và cuộn/zoom ảnh khổ lớn của `photon-image-viewer`.
 
 ## Tạo ảnh qua `xtask`
 
@@ -31,5 +31,5 @@ Hoặc chạy trực tiếp script dựng sẵn bộ ảnh đa dạng từ `512`
 ## Chạy benchmark mở ảnh
 
 ```sh
-cargo run --release -p koga-viewer -- --bench-exit benchmark/samples/sample_16k_landscape_15360x8640.png
+cargo run --release -p photon-image-viewer -- --bench-exit benchmark/samples/sample_16k_landscape_15360x8640.png
 ```

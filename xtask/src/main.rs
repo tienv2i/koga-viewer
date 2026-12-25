@@ -18,11 +18,11 @@ struct InstallTarget {
 
 const TARGETS: &[InstallTarget] = &[InstallTarget {
     key: "viewer",
-    path: "apps/koga-viewer",
-    bin: "koga-viewer",
-    label: "Koga Viewer",
+    path: "apps/photon-image-viewer",
+    bin: "photon-image-viewer",
+    label: "Photon Image Viewer",
     desktop: true,
-    icon_svg: Some("assets/icons/koga-viewer.svg"),
+    icon_svg: Some("assets/icons/photon-image-viewer.svg"),
     categories: "Graphics;Viewer;Photography;",
 }];
 

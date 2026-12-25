@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use iced::advanced::image::Handle;
 use iced::widget::shader::{self, Program};
 use iced::{Element, Length, Rectangle, mouse, wgpu};
-use koga_viewer_engine_ui::PreviewFilter;
+use photon_image_viewer_engine_ui::PreviewFilter;
 
 use crate::image_stage::TileQuad;
 

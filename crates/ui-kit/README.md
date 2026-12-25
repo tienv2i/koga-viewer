@@ -1,6 +1,6 @@
-# `koga-viewer-ui-kit`
+# `photon-image-viewer-ui-kit`
 
-Standalone, zero-GUI (`L4`) UI-Kit crate containing shared button, switch, segmented-control, modal dialog, toolbar, floating pill-bar, vector icon, shortcut, desktop chrome, and context-menu models/metrics for **Koga Viewer** (`koga-viewer-ui-iced-kit` / `koga-viewer-ui-iced`).
+Standalone, zero-GUI (`L4`) UI-Kit crate containing shared button, switch, segmented-control, modal dialog, toolbar, floating pill-bar, vector icon, shortcut, desktop chrome, and context-menu models/metrics for **Photon Image Viewer** (`photon-image-viewer-ui-iced-kit` / `photon-image-viewer-ui-iced`).
 
 ## Modules
 
@@ -15,6 +15,6 @@ Standalone, zero-GUI (`L4`) UI-Kit crate containing shared button, switch, segme
 
 ## Usage
 
-1. Depend on `koga-viewer-ui-kit` (and `koga-viewer-ui-iced-kit` as the `iced` adapter).
-2. Map `UiState` + `DesignTokens` from `koga-viewer-engine-ui` into `DialogViewModel::from_active(&ui)`, `resolve_button_style(...)`, and `ToolbarMetrics` / `PillBarSpec` + `PillBarLayout::compute(...)`.
+1. Depend on `photon-image-viewer-ui-kit` (and `photon-image-viewer-ui-iced-kit` as the `iced` adapter).
+2. Map `UiState` + `DesignTokens` from `photon-image-viewer-engine-ui` into `DialogViewModel::from_active(&ui)`, `resolve_button_style(...)`, and `ToolbarMetrics` / `PillBarSpec` + `PillBarLayout::compute(...)`.
 3. Keep all component views (`components/*`) strictly routed through `kit::*` / `pill::*` adapters so themes (`Dark`, `Light`, `HighContrast`), seamless `1 px` dividers, modal locking, and pixel metrics remain consistent.

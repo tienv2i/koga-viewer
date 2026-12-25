@@ -4,12 +4,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use koga_viewer_codecs::{
+use photon_image_viewer_codecs::{
     EXPORT_FORMATS, apply_quick_edit_and_encode, mime_from_extension, probe_image_dimensions, rotate_and_encode_rgba,
 };
-use koga_viewer_engine_core::registry::parse_params;
-use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
-use koga_viewer_engine_ui::{
+use photon_image_viewer_engine_core::registry::parse_params;
+use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+use photon_image_viewer_engine_ui::{
     ButtonVariant, DialogButton, DialogButtonSlot, DialogChoice, DialogFieldKind, DialogFieldSpec, UiState,
 };
 use serde::Deserialize;

@@ -2,20 +2,20 @@ use std::fmt;
 
 use iced::widget::{column, pick_list, row, space, text};
 use iced::{Alignment, Element, Length};
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     ButtonVariant, EditAnchor9, EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind, GeminiModeKind,
     GeminiSizeKind, IconId, QuickEditTab,
 };
-use koga_viewer_ui_iced_kit::kit::{
+use photon_image_viewer_ui_iced_kit::kit::{
     divider, right_tool_sidebar, segmented_group, themed_panel, toggle_control, toolbar_icon_button,
 };
-use koga_viewer_ui_iced_kit::quick_edit_kit::{
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     SizeFormLabels, SizePresetOption, anchor_grid_3x3, color_picker_panel, compact_icon_label_button,
     labeled_number_input, labeled_slider_row, section_header_with_reset, sidebar_footer_strip, size_dimensions_form,
     standard_action_button,
 };
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
-use koga_viewer_ui_kit::{CROP_PRESETS, RESIZE_PRESETS, SizePresetSpec};
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_ui_kit::{CROP_PRESETS, RESIZE_PRESETS, SizePresetSpec};
 
 use crate::quick_edit_controller::QuickEditController;
 use crate::snapshot::{GeminiMsg, QuickEditMsg, UiMessage, UiSnapshot};
@@ -939,7 +939,7 @@ fn gemini_dewatermark_footer<'a>(
     let roi = snap
         .gemini_report
         .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
-        .map_or_else(|| koga_viewer_engine::compute_gemini_roi(src_w, src_h, &live_params), |r| r.rect);
+        .map_or_else(|| photon_image_viewer_engine::compute_gemini_roi(src_w, src_h, &live_params), |r| r.rect);
 
     let summary =
         format!("{}: {}×{} @ ({}, {})", snap.ui.tr("viewer.gemini.roi_info"), roi.width, roi.height, roi.x, roi.y);

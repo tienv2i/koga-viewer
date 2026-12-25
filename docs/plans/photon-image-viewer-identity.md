@@ -15,6 +15,6 @@
 
 ## Definition of done
 
-- No stale `koga-viewer` identity remains in runtime or packaging paths except the backup branch/tag and historical archive documents.
+- No stale `photon-image-viewer` identity remains in runtime or packaging paths except the backup branch/tag and historical archive documents.
 - `cargo xtask ci` passes.
 - Installer and desktop entry reference only `photon-image-viewer`.

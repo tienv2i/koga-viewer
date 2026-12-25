@@ -1,7 +1,7 @@
 use iced::{Element, Size};
-use koga_viewer_ui_iced_kit::kit::dialog_model_card_view;
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
-use koga_viewer_ui_kit::{DialogMetrics, DialogViewModel};
+use photon_image_viewer_ui_iced_kit::kit::dialog_model_card_view;
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_ui_kit::{DialogMetrics, DialogViewModel};
 
 use crate::snapshot::{UiMessage, UiSnapshot};
 

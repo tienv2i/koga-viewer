@@ -1,4 +1,4 @@
-# `koga-viewer` UI-Kit & Visual Design Contract
+# `photon-image-viewer` UI-Kit & Visual Design Contract
 
 > Technical UI specification shared across `engine-ui` (`L1`), `ui-kit` (`L4`), `ui-iced-kit` (`L5`), and `ui-iced` (`L6`).
 
@@ -11,7 +11,7 @@
 - **i18n (`crates/engine-ui/src/i18n.rs`, `crates/engine-viewer/src/i18n.rs`)**: Static embedded catalog (`En`, `Vi`), `0 ms` startup I/O. Every key must have non-empty `En` + `Vi` strings AND every `tr("...")` call in `L5`/`L6` must resolve (never leak raw key strings). Zero hardcoded English strings in dropdowns/tooltips/buttons. Controls must fit `Vi` translations without clipping.
 - **Shared Chrome (`L4`/`L5`)**:
   - `Seamless IDE`: single `1 px` hairline divider between adjacent regions; never stack double borders.
-  - `System Font Scale & CSD`: `ui-kit::desktop` auto-scales Wayland fonts and enables `window_titlebar` (`36 px`, 8-edge resize) on GNOME Wayland only (`KOGA_VIEWER_CSD`); native SSD elsewhere.
+  - `System Font Scale & CSD`: `ui-kit::desktop` auto-scales Wayland fonts and enables `window_titlebar` (`36 px`, 8-edge resize) on GNOME Wayland only (`PHOTON_IMAGE_VIEWER_CSD`); native SSD elsewhere.
   - `SystemDialogManager` (`L5` `system-dialog`): OS/Portal `Open`/`Save`/`Folder` dialogs; close open menus before locking background.
   - `RPC Screenshot`: `ui.debug.screenshot` (`L1`) + `capture_window_screenshot_task` (`L5`).
 
@@ -50,7 +50,7 @@ Every new or modified modal dialog or context menu MUST pass all 7 checks before
 
 ---
 
-## 3. Viewer Chrome (`koga-viewer`)
+## 3. Viewer Chrome (`photon-image-viewer`)
 
 - **Top Toolbar**: `Open | Export | Print | [Film Strip] [Full Screen] ... Settings` (separate `export_image` and `print_image` dialogs; no debug/IME fields on toolbar; `auto_hide_toolbar` default `false`, `show_viewer_controls` default `true`, `show_status_bar` default `false`).
 - **Floating Capsule Bottom Bar (`PillBarSpec` + `PillBarLayout`)**: `34 px` capsule (`17 px` radius) in `52 px` strip; left wing (`Zoom Out/In/Fit/100%`), center (`Prev` + `42×42 px` `Play/Pause` orb + `Next`), right wing (`Rotate L/R | Move to Trash` `Danger`). Compute layout once via `PillBarLayout::compute` with `spacing(0)` and matched `capsule_width` across `stack!` layers.

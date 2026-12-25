@@ -1,6 +1,6 @@
 # JP2 / HEIC, Denoise & Preview/Zoom Filter Plan
 
-> Active multi-step roadmap consolidating the analysis of three enhancements for `koga-viewer`. Each phase should pass `cargo xtask ci` and land as one atomic commit. Archive to `docs/plans/archive/` once complete.
+> Active multi-step roadmap consolidating the analysis of three enhancements for `photon-image-viewer`. Each phase should pass `cargo xtask ci` and land as one atomic commit. Archive to `docs/plans/archive/` once complete.
 
 ## Hard Constraints
 - Strict layer deps (`L0`–`L6`, `cargo xtask layers`), `unsafe_code = "forbid"`, `MIT OR Apache-2.0` compatible dependencies.
@@ -35,7 +35,7 @@
     - Wire decoder, dimension probe, reduced-res overview/thumbnail fast-path when supported by chosen crate, and optional JP2 chunk decoding in `.icns`.
     - Optional CLI fallback (`opj_decompress`, `magick`).
   - `L5` (`crates/system-dialog/src/lib.rs`): add JP2 extensions to `VIEWER_IMAGE_EXTS` (+ test).
-  - Sync desktop MIME list in `packaging/desktop/koga-viewer.desktop` and `xtask/src/main.rs` (ideally verify parity with `SUPPORTED_IMAGE_MIME_TYPES` in tests).
+  - Sync desktop MIME list in `packaging/desktop/photon-image-viewer.desktop` and `xtask/src/main.rs` (ideally verify parity with `SUPPORTED_IMAGE_MIME_TYPES` in tests).
   - Add real pixel-decode IT tests in `crates/engine/tests/it/main.rs` and `jp2` support in `xtask/src/benchmark.rs`.
   - **DoD**: Opens `.jp2`/`.j2k` headlessly and in GUI, large image respects `DecodeBudget`, `cargo xtask ci` green.
 

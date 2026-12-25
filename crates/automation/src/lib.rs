@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use koga_viewer_engine::{CommandInvocation, CommandSource, EngineError, Session, UiState};
+use photon_image_viewer_engine::{CommandInvocation, CommandSource, EngineError, Session, UiState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -258,7 +258,7 @@ fn current_revision(session: &SharedSession) -> u64 {
     session.lock().map(|s| s.revision()).unwrap_or(0)
 }
 
-/// Synchronous loopback RPC client used by `koga-viewer-cli --attach <addr>`.
+/// Synchronous loopback RPC client used by `photon-image-viewer-cli --attach <addr>`.
 pub struct RpcClient {
     addr: String,
 }

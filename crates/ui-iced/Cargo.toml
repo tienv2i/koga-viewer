@@ -1,5 +1,5 @@
 [package]
-name = "koga-viewer-ui-iced"
+name = "photon-image-viewer-ui-iced"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,9 @@ workspace = true
 [dependencies]
 iced = { workspace = true }
 serde_json = { workspace = true }
-koga-viewer-codecs = { workspace = true }
-koga-viewer-engine = { workspace = true }
-koga-viewer-system-dialog = { workspace = true }
-koga-viewer-ui-kit = { workspace = true }
-koga-viewer-ui-iced-kit = { workspace = true }
-koga-viewer-automation = { workspace = true }
+photon-image-viewer-codecs = { workspace = true }
+photon-image-viewer-engine = { workspace = true }
+photon-image-viewer-system-dialog = { workspace = true }
+photon-image-viewer-ui-kit = { workspace = true }
+photon-image-viewer-ui-iced-kit = { workspace = true }
+photon-image-viewer-automation = { workspace = true }

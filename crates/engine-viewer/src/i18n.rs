@@ -1,4 +1,4 @@
-use koga_viewer_engine_ui::I18nCatalog;
+use photon_image_viewer_engine_ui::I18nCatalog;
 
 pub const VIEWER_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("viewer.ctrl.open", "Open", "Mở"),
@@ -299,7 +299,7 @@ pub const VIEWER_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("viewer.ctx.help", "Help…", "Trợ giúp…"),
     ("viewer.ctx.settings", "Settings…", "Cài đặt…"),
     ("viewer.ctx.trash", "Move to Trash", "Chuyển vào thùng rác"),
-    ("viewer.dialog.about.title", "About Koga Viewer", "Giới thiệu Koga Viewer"),
+    ("viewer.dialog.about.title", "About Photon Image Viewer", "Giới thiệu Photon Image Viewer"),
     ("viewer.about.version", "Version", "Phiên bản"),
     ("viewer.about.license", "License", "Giấy phép"),
     ("viewer.about.source", "Source code", "Mã nguồn"),
@@ -326,7 +326,7 @@ pub fn install_translations(catalog: &mut I18nCatalog) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use koga_viewer_engine_ui::Locale;
+    use photon_image_viewer_engine_ui::Locale;
 
     #[test]
     fn viewer_translations_have_complete_en_and_vi_parity() {

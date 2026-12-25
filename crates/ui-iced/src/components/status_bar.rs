@@ -1,7 +1,7 @@
 use iced::widget::{row, space, text};
 use iced::{Alignment, Element};
-use koga_viewer_ui_iced_kit::kit::themed_footer_bar;
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_ui_iced_kit::kit::themed_footer_bar;
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 
 use crate::snapshot::{UiMessage, UiSnapshot};
 

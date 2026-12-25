@@ -2,7 +2,7 @@ use std::io::Cursor;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use koga_viewer_automation::{HeadlessRunner, LiveControlServer, RpcClient, RpcResponse};
+use photon_image_viewer_automation::{HeadlessRunner, LiveControlServer, RpcClient, RpcResponse};
 use serde_json::json;
 
 #[test]

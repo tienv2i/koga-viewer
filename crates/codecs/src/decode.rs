@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use image::{DynamicImage, ImageFormat, ImageReader, Limits, RgbaImage};
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 use crate::exif::{apply_exif_orientation_rgba, read_exif_orientation};
 use crate::icns::decode_icns_from_bytes;
@@ -23,7 +23,7 @@ pub const TILE_GUARD_PX: u32 = 1;
 pub const TILE_CONTENT_PX: u32 = TILE_SIZE_PX - 2 * TILE_GUARD_PX; // 510
 pub const EDGE_NAV_ZONE_WIDTH: f32 = 56.0;
 
-/// Decode & GPU single-texture thresholds for Koga Viewer's tiled viewport strategy.
+/// Decode & GPU single-texture thresholds for Photon Image Viewer's tiled viewport strategy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodeBudget {
     /// Raw RGBA8 memory threshold (`512 MiB` default) above which supported formats use streaming overview.
@@ -361,7 +361,7 @@ pub(crate) fn parse_pam_rgba(mut buf: Vec<u8>) -> Result<DynamicImage> {
 fn decode_container_via_cli(path: &Path, mime: &str, tools: &[&str]) -> Result<DynamicImage> {
     let seq = TMP_DECODE_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
-    let stem = format!("koga_viewer_dec_{pid}_{seq}");
+    let stem = format!("photon_image_viewer_dec_{pid}_{seq}");
     let out_png = std::env::temp_dir().join(format!("{stem}.png"));
     let out_first = std::env::temp_dir().join(format!("{stem}-1.png"));
     let mut last_err = String::new();

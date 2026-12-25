@@ -2,10 +2,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use koga_viewer_codecs::{DecodeBudget, DecodedImageData, decode_file_with_budget, mime_from_extension};
-use koga_viewer_engine_core::registry::{CommandSpec, Table, always_enabled, parse_params};
-use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
-use koga_viewer_engine_ui::{IconId, UiState};
+use photon_image_viewer_codecs::{DecodeBudget, DecodedImageData, decode_file_with_budget, mime_from_extension};
+use photon_image_viewer_engine_core::registry::{CommandSpec, Table, always_enabled, parse_params};
+use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+use photon_image_viewer_engine_ui::{IconId, UiState};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -312,7 +312,7 @@ fn file_and_dialog_specs() -> Vec<CommandSpec> {
         },
         CommandSpec {
             id: "viewer.about.open",
-            label: "About Koga Viewer",
+            label: "About Photon Image Viewer",
             summary: "Show the build version, license and source repository",
             params_schema: json!({ "type": "object" }),
             enabled: always_enabled,
@@ -982,7 +982,7 @@ fn cmd_help_dialog(s: &mut Session, _: &Value) -> Result<Value> {
             "fields": {
                 "mouse": mouse_info,
                 "toolbar": toolbar_info,
-                "cli": "koga-viewer-cli --attach 127.0.0.1:7878 run viewer.zoom.in"
+                "cli": "photon-image-viewer-cli --attach 127.0.0.1:7878 run viewer.zoom.in"
             },
             "field_specs": [
                 { "key": "mouse", "label": "Mouse", "label_key": "viewer.field.mouse", "kind": { "kind": "info" }, "disabled": true },

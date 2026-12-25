@@ -15,8 +15,8 @@ use std::collections::BTreeMap;
 pub use appearance::{UiAppearance, UiFontFamily, UiFontSize, UiIconSize, UiScalePreference};
 
 pub use i18n::{I18nCatalog, Locale};
-use koga_viewer_engine_core::registry::{CommandSpec, Install, Table, always_enabled};
-use koga_viewer_engine_core::{EngineError, Result, Session};
+use photon_image_viewer_engine_core::registry::{CommandSpec, Install, Table, always_enabled};
+use photon_image_viewer_engine_core::{EngineError, Result, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use settings::{AppSettings, PreviewFilter, SettingsSlot, StartupWindowFit, attach_storage};
@@ -580,7 +580,7 @@ impl Default for UiState {
     fn default() -> Self {
         let mut panels = BTreeMap::new();
         panels.insert("debug_log".to_string(), true);
-        let windows = vec![LogicalWindow { id: 1, kind: "main".to_string(), title: "Koga Viewer".to_string() }];
+        let windows = vec![LogicalWindow { id: 1, kind: "main".to_string(), title: "Photon Image Viewer".to_string() }];
         let mut state = Self {
             theme: UiThemeMode::System,
             appearance: UiAppearance::default(),
@@ -655,7 +655,7 @@ fn default_controls() -> BTreeMap<String, ControlSpec> {
             "New Sync Window",
             "ui.window.open_mirror",
             "ui.window.open",
-            json!({ "kind": "mirror", "title": "Koga Viewer (Sync View)" }),
+            json!({ "kind": "mirror", "title": "Photon Image Viewer (Sync View)" }),
         ),
         ctrl("debug.toggle", "Debug Log", "ui.debug.toggle", "ui.panel.toggle", json!({ "panel": "debug_log" })),
     ];

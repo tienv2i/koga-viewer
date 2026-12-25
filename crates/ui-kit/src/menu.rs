@@ -1,6 +1,6 @@
 //! Shared context-menu specifications & geometry metrics (`L4`, zero GUI).
 
-use koga_viewer_engine_ui::{Locale, UiState};
+use photon_image_viewer_engine_ui::{Locale, UiState};
 
 /// Localized context-menu action or separator entry rendered identically across `ui-egui` and `ui-iced`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -25,7 +25,7 @@ impl Default for ContextMenuMetrics {
     }
 }
 
-/// Builds the synchronized right-click canvas context menu for Koga Viewer.
+/// Builds the synchronized right-click canvas context menu for Photon Image Viewer.
 pub fn build_canvas_context_menu(ui: &UiState, has_image: bool, has_playlist_nav: bool) -> Vec<ContextMenuEntry> {
     let tr = |key: &str| ui.i18n.tr(ui.locale, key);
     let _locale: Locale = ui.locale;
@@ -56,7 +56,7 @@ pub fn build_canvas_context_menu(ui: &UiState, has_image: bool, has_playlist_nav
     ]
 }
 
-/// Builds the burger-button dropdown application menu for Koga Viewer with Settings at the bottom.
+/// Builds the burger-button dropdown application menu for Photon Image Viewer with Settings at the bottom.
 pub fn build_app_menu(ui: &UiState, has_image: bool) -> Vec<ContextMenuEntry> {
     let tr = |key: &str| ui.i18n.tr(ui.locale, key);
     vec![

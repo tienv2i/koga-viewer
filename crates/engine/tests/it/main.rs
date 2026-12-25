@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     AppConfig, AppSettings, CommandInvocation, CommandSource, DialogButtonSlot, EngineError, LoadedImage, Locale,
     Session, SettingsSlot, StartupWindowFit, UiState, UiThemeMode, ViewerState, attach_storage,
 };
@@ -53,7 +53,7 @@ fn cli_and_dialog_driven_flow_goes_through_engine_core() -> Result<(), Box<dyn s
 
 #[test]
 fn settings_control_opens_dialog_persists_and_applies_theme_locale() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("koga_viewer_it_settings_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_it_settings_{}", std::process::id()));
     let cfg_path = dir.join("settings.json");
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -97,7 +97,7 @@ fn settings_control_opens_dialog_persists_and_applies_theme_locale() -> Result<(
 
 #[test]
 fn settings_dialog_live_preview_reset_and_cancel_rollback() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("koga_viewer_it_preview_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_it_preview_{}", std::process::id()));
     let cfg_path = dir.join("settings.json");
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -205,7 +205,7 @@ fn zoom_step_exits_fit_mode_continuously_and_clamps_pan() -> Result<(), Box<dyn 
 
 #[test]
 fn separated_export_print_dialogs_and_export_file_work_headlessly() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("koga_viewer_it_export_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_it_export_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let src_png = dir.join("input.png");
@@ -246,10 +246,10 @@ fn separated_export_print_dialogs_and_export_file_work_headlessly() -> Result<()
 
     // Directory / startup sizing helpers (after removing exported file so input.png is the only file)
     let _ = std::fs::remove_file(&out_jpg);
-    assert_eq!(koga_viewer_engine::resolve_startup_path(&dir), src_png);
+    assert_eq!(photon_image_viewer_engine::resolve_startup_path(&dir), src_png);
     let uri_path = PathBuf::from(format!("file://{}", src_png.display()));
-    assert_eq!(koga_viewer_engine::resolve_startup_path(&uri_path), src_png);
-    let dims = koga_viewer_engine::compute_startup_window_size(Some(&src_png), [720.0, 480.0], [1400.0, 920.0]);
+    assert_eq!(photon_image_viewer_engine::resolve_startup_path(&uri_path), src_png);
+    let dims = photon_image_viewer_engine::compute_startup_window_size(Some(&src_png), [720.0, 480.0], [1400.0, 920.0]);
     assert!(dims[0] >= 720.0 && dims[1] >= 480.0);
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -258,7 +258,7 @@ fn separated_export_print_dialogs_and_export_file_work_headlessly() -> Result<()
 
 #[test]
 fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("koga_viewer_it_toggles_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_it_toggles_{}", std::process::id()));
     let cfg_path = dir.join("settings.json");
     let _ = std::fs::remove_dir_all(&dir);
 
@@ -268,7 +268,7 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     assert!(session.slot::<UiState>()?.show_viewer_controls);
     assert!(!session.slot::<UiState>()?.show_status_bar);
     assert!(session.slot::<UiState>()?.anti_aliasing);
-    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Auto);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, photon_image_viewer_engine::PreviewFilter::Auto);
 
     let _ =
         session.execute(CommandInvocation::new("ui.control.trigger", json!({ "control_id": "viewer.settings" })))?;
@@ -292,7 +292,7 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     assert!(!session.slot::<UiState>()?.show_viewer_controls);
     assert!(session.slot::<UiState>()?.show_status_bar);
     assert!(!session.slot::<UiState>()?.anti_aliasing);
-    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Nearest);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, photon_image_viewer_engine::PreviewFilter::Nearest);
 
     // Cancel rolls chrome and rendering flags back
     let _ = session.execute(CommandInvocation::new("ui.dialog.cancel", json!({})))?;
@@ -300,7 +300,7 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     assert!(session.slot::<UiState>()?.show_viewer_controls);
     assert!(!session.slot::<UiState>()?.show_status_bar);
     assert!(session.slot::<UiState>()?.anti_aliasing);
-    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Auto);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, photon_image_viewer_engine::PreviewFilter::Auto);
 
     // Confirm persists preview_filter=nearest to disk, and legacy toggle command flips it back to bilinear
     let _ =
@@ -311,20 +311,20 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     ))?;
     let _ = session.execute(CommandInvocation::new("ui.dialog.pressButton", json!({ "button_id": "confirm" })))?;
     assert!(!session.slot::<UiState>()?.anti_aliasing);
-    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Nearest);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, photon_image_viewer_engine::PreviewFilter::Nearest);
     assert!(!AppSettings::load_from(&cfg_path).anti_aliasing);
     assert_eq!(
         AppSettings::load_from(&cfg_path).effective_preview_filter(),
-        koga_viewer_engine::PreviewFilter::Nearest
+        photon_image_viewer_engine::PreviewFilter::Nearest
     );
 
     let _ = session.execute(CommandInvocation::new("settings.antiAliasing.toggle", json!({})))?;
     assert!(session.slot::<UiState>()?.anti_aliasing);
-    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Bilinear);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, photon_image_viewer_engine::PreviewFilter::Bilinear);
     assert!(AppSettings::load_from(&cfg_path).anti_aliasing);
     assert_eq!(
         AppSettings::load_from(&cfg_path).effective_preview_filter(),
-        koga_viewer_engine::PreviewFilter::Bilinear
+        photon_image_viewer_engine::PreviewFilter::Bilinear
     );
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -333,7 +333,7 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
 
 #[test]
 fn move_to_trash_relocates_file_with_trashinfo_and_advances_playlist() -> Result<(), Box<dyn std::error::Error>> {
-    let root = std::env::temp_dir().join(format!("koga_viewer_it_trash_{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("photon_image_viewer_it_trash_{}", std::process::id()));
     let img_dir = root.join("imgs");
     let trash_dir = root.join("trash");
     let _ = std::fs::remove_dir_all(&root);
@@ -380,51 +380,51 @@ fn mime_and_icns_decoder_support_avif_heic_icns_and_ico() -> Result<(), Box<dyn 
         "image/vnd.microsoft.icon",
         "image/x-icon",
     ] {
-        assert!(koga_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&mime), "missing {mime}");
+        assert!(photon_image_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&mime), "missing {mime}");
     }
 
     assert_eq!(
-        koga_viewer_engine::detect_mime_type(
+        photon_image_viewer_engine::detect_mime_type(
             std::path::Path::new("x.bin"),
             b"\x00\x00\x00\x18ftypavif\x00\x00\x00\x00avifmif1"
         ),
         Some("image/avif")
     );
     assert_eq!(
-        koga_viewer_engine::detect_mime_type(
+        photon_image_viewer_engine::detect_mime_type(
             std::path::Path::new("x.bin"),
             b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00heicmif1"
         ),
         Some("image/heic")
     );
     assert_eq!(
-        koga_viewer_engine::detect_mime_type(
+        photon_image_viewer_engine::detect_mime_type(
             std::path::Path::new("x.bin"),
             b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00mif1heic"
         ),
         Some("image/heic")
     );
-    assert_eq!(koga_viewer_engine::mime_from_extension(std::path::Path::new("icon.icns")), Some("image/icns"));
-    assert_eq!(koga_viewer_engine::mime_from_extension(std::path::Path::new("icon.ico")), Some("image/x-icon"));
-    assert_eq!(koga_viewer_engine::mime_from_extension(std::path::Path::new("scan.jp2")), Some("image/jp2"));
+    assert_eq!(photon_image_viewer_engine::mime_from_extension(std::path::Path::new("icon.icns")), Some("image/icns"));
+    assert_eq!(photon_image_viewer_engine::mime_from_extension(std::path::Path::new("icon.ico")), Some("image/x-icon"));
+    assert_eq!(photon_image_viewer_engine::mime_from_extension(std::path::Path::new("scan.jp2")), Some("image/jp2"));
     assert_eq!(
-        koga_viewer_engine::mime_from_extension(std::path::Path::new("scan.j2k")),
+        photon_image_viewer_engine::mime_from_extension(std::path::Path::new("scan.j2k")),
         Some("image/x-jp2-codestream")
     );
     assert_eq!(
-        koga_viewer_engine::detect_mime_type(std::path::Path::new("x.bin"), b"\x00\x00\x00\x0CjP  \r\n\x87\n"),
+        photon_image_viewer_engine::detect_mime_type(std::path::Path::new("x.bin"), b"\x00\x00\x00\x0CjP  \r\n\x87\n"),
         Some("image/jp2")
     );
     assert_eq!(
-        koga_viewer_engine::detect_mime_type(std::path::Path::new("x.bin"), b"\xFF\x4F\xFF\x51"),
+        photon_image_viewer_engine::detect_mime_type(std::path::Path::new("x.bin"), b"\xFF\x4F\xFF\x51"),
         Some("image/x-jp2-codestream")
     );
-    assert!(koga_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/jp2"));
-    assert!(koga_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/jpx"));
-    assert!(koga_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/x-jp2-codestream"));
+    assert!(photon_image_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/jp2"));
+    assert!(photon_image_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/jpx"));
+    assert!(photon_image_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/x-jp2-codestream"));
 
     // Build a valid `.icns` container embedding a 16x16 PNG inside an `icp4` chunk.
-    let dir = std::env::temp_dir().join(format!("koga_viewer_it_icns_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_it_icns_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let icns_path = dir.join("app.icns");

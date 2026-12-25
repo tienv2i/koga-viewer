@@ -1,4 +1,4 @@
-//! Shared domain-agnostic `iced` UI-Kit (`L5`) for `Koga Viewer`.
+//! Shared domain-agnostic `iced` UI-Kit (`L5`) for `Photon Image Viewer`.
 //!
 //! Provides unified [`ThemeTokens`], embedded `Noto Sans` font (zero system `fontdb`), [`ImageStage`],
 //! modal dialog chrome, floating capsule pill bar, and `ui-kit`-backed controls with zero Viewer domain coupling.
@@ -15,8 +15,8 @@ pub mod titlebar;
 use iced::futures::Stream;
 use iced::futures::sink::SinkExt;
 use iced::{Font, Subscription, stream};
-use koga_viewer_engine_ui::ControlStatus;
-pub use koga_viewer_ui_kit::{
+use photon_image_viewer_engine_ui::ControlStatus;
+pub use photon_image_viewer_ui_kit::{
     WindowChromeConfig, WindowChromeMetrics, detect_window_chrome_config, effective_ui_scale_multiplier,
     resolve_ui_scale,
 };
@@ -44,23 +44,23 @@ pub const BUNDLED_UI_FONTS: &[&[u8]] = &[NOTO_SANS_REGULAR, ADWAITA_SANS_REGULAR
 /// Default font configured on the `iced` runtime.
 pub const DEFAULT_FONT: Font = Font::with_name("Noto Sans");
 
-/// Maps a [`koga_viewer_engine_ui::UiFontFamily`] to its bundled [`iced::Font`].
-pub const fn ui_font(family: koga_viewer_engine_ui::UiFontFamily) -> Font {
+/// Maps a [`photon_image_viewer_engine_ui::UiFontFamily`] to its bundled [`iced::Font`].
+pub const fn ui_font(family: photon_image_viewer_engine_ui::UiFontFamily) -> Font {
     Font::with_name(family.family_name())
 }
 
-/// Embedded 128×128 PNG application icon for `Koga Viewer`.
-pub const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/koga-viewer.png");
+/// Embedded 128×128 PNG application icon for `Photon Image Viewer`.
+pub const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/icons/photon-image-viewer.png");
 
 /// Decodes the embedded application icon into an [`iced::window::Icon`] for OS dock/taskbar/window frames.
 pub fn app_window_icon() -> Option<iced::window::Icon> {
-    let (w, h, rgba) = koga_viewer_codecs::decode_png_rgba8(APP_ICON_PNG)?;
+    let (w, h, rgba) = photon_image_viewer_codecs::decode_png_rgba8(APP_ICON_PNG)?;
     iced::window::icon::from_rgba(rgba, w, h).ok()
 }
 
 /// Decodes the embedded application icon into an [`iced::widget::image::Handle`] for custom titlebars.
 pub fn app_icon_handle() -> Option<iced::widget::image::Handle> {
-    let (w, h, rgba) = koga_viewer_codecs::decode_png_rgba8(APP_ICON_PNG)?;
+    let (w, h, rgba) = photon_image_viewer_codecs::decode_png_rgba8(APP_ICON_PNG)?;
     Some(iced::widget::image::Handle::from_rgba(w, h, rgba))
 }
 
@@ -70,7 +70,7 @@ pub trait ControlLookup {
     fn is_ui_locked(&self) -> bool;
 }
 
-/// Generic intent events emitted by `koga-viewer-ui-iced-kit` widgets for the host shell to dispatch.
+/// Generic intent events emitted by `photon-image-viewer-ui-iced-kit` widgets for the host shell to dispatch.
 #[derive(Clone, Debug)]
 pub enum KitEvent {
     TriggerControl { window_id: u64, control_id: String },
@@ -108,9 +108,9 @@ impl DebugScreenshotOutcome {
     }
 }
 
-/// Captures the active `iced` GUI window framebuffer and saves it cleanly as PNG via `koga-viewer-codecs`.
+/// Captures the active `iced` GUI window framebuffer and saves it cleanly as PNG via `photon-image-viewer-codecs`.
 pub fn capture_window_screenshot_task<M: Send + 'static>(
-    req: koga_viewer_engine_ui::DebugScreenshotRequest,
+    req: photon_image_viewer_engine_ui::DebugScreenshotRequest,
     map: fn(DebugScreenshotOutcome) -> M,
 ) -> iced::Task<M> {
     iced::window::oldest()
@@ -122,7 +122,7 @@ pub fn capture_window_screenshot_task<M: Send + 'static>(
             let outcome = match shot_opt {
                 Some(shot) => {
                     let out_path = std::path::PathBuf::from(&req.path);
-                    match koga_viewer_codecs::save_rgba8_png(&out_path, shot.size.width, shot.size.height, &shot.rgba) {
+                    match photon_image_viewer_codecs::save_rgba8_png(&out_path, shot.size.width, shot.size.height, &shot.rgba) {
                         Ok(_) => DebugScreenshotOutcome {
                             id: req.id,
                             path: req.path.clone(),
@@ -160,7 +160,7 @@ pub fn capture_window_screenshot_task<M: Send + 'static>(
 /// Returns [`Subscription::none`] on X11/XWayland/Windows/macOS where the platform windowing backend
 /// already tracks live DPI scaling natively.
 pub fn system_font_scale_subscription() -> Subscription<f32> {
-    if !koga_viewer_ui_kit::is_wayland_session() {
+    if !photon_image_viewer_ui_kit::is_wayland_session() {
         return Subscription::none();
     }
     Subscription::run(wayland_font_scale_stream)
@@ -170,7 +170,7 @@ fn wayland_font_scale_stream() -> impl Stream<Item = f32> {
     stream::channel(8, async |mut output: iced::futures::channel::mpsc::Sender<f32>| {
         use iced::futures::StreamExt;
         let (tx, mut rx) = iced::futures::channel::mpsc::channel(8);
-        let Some(_watcher) = koga_viewer_ui_kit::spawn_wayland_font_scale_watcher(move |scale| {
+        let Some(_watcher) = photon_image_viewer_ui_kit::spawn_wayland_font_scale_watcher(move |scale| {
             let mut sender = tx.clone();
             let _ = sender.try_send(scale);
         }) else {

@@ -1,15 +1,15 @@
 use iced::widget::{center, column, container, mouse_area, responsive, row, scrollable, space, stack, text};
 use iced::{Alignment, Element, Length, Padding, Point, Rectangle, Size, mouse};
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     EDGE_NAV_ZONE_WIDTH, ExtraToolKind, IconId, LoadStatus, QuickEditTab, TILE_CONTENT_PX, choose_lod,
     compute_edge_nav_overlap,
 };
-use koga_viewer_ui_iced_kit::image_stage::{ImageStage, TileQuad};
-use koga_viewer_ui_iced_kit::kit::{divider, edge_nav_pill, themed_toolbar, thumb_tile_button};
-use koga_viewer_ui_iced_kit::quick_edit_kit::{CropOverlay, RegionBoxOverlay};
-use koga_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_filter};
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
-use koga_viewer_ui_kit::CropDragHandle;
+use photon_image_viewer_ui_iced_kit::image_stage::{ImageStage, TileQuad};
+use photon_image_viewer_ui_iced_kit::kit::{divider, edge_nav_pill, themed_toolbar, thumb_tile_button};
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{CropOverlay, RegionBoxOverlay};
+use photon_image_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_filter};
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_ui_kit::CropDragHandle;
 
 use crate::snapshot::{UiMessage, UiSnapshot};
 
@@ -241,7 +241,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
 fn collect_visible_tiles(
     out: &mut Vec<TileQuad>,
     snap: &UiSnapshot,
-    mip: &koga_viewer_engine::MipLevel,
+    mip: &photon_image_viewer_engine::MipLevel,
     generation: u64,
     draw_w: f32,
     draw_h: f32,
@@ -365,7 +365,7 @@ fn render_gemini_region_overlay<'a>(
     let roi = snap
         .gemini_report
         .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
-        .map_or_else(|| koga_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params), |r| r.rect);
+        .map_or_else(|| photon_image_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params), |r| r.rect);
 
     let rect = Rectangle::new(
         Point::new(img_x + roi.x as f32 * zoom, img_y + roi.y as f32 * zoom),
@@ -484,7 +484,7 @@ fn render_edge_nav<'a>(
 }
 
 /// Stable widget ID for programmatic horizontal scrolling of the filmstrip via mouse wheel.
-pub const FILMSTRIP_SCROLL_ID: &str = "koga-viewer-filmstrip-scroll";
+pub const FILMSTRIP_SCROLL_ID: &str = "photon-image-viewer-filmstrip-scroll";
 
 fn filmstrip_bar<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, window_id: u64) -> Element<'a, UiMessage> {
     if snap.viewer.playlist.is_empty() {

@@ -1,5 +1,5 @@
 [package]
-name = "koga-viewer-engine-ui"
+name = "photon-image-viewer-engine-ui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,4 +11,4 @@ workspace = true
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
-koga-viewer-engine-core = { workspace = true }
+photon-image-viewer-engine-core = { workspace = true }

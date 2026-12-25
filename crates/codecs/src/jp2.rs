@@ -8,7 +8,7 @@ use std::path::Path;
 
 use hayro_jpeg2000::{DecodeSettings, Image as Jp2Image};
 use image::{DynamicImage, RgbaImage};
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 /// Decodes a JPEG 2000 file/codestream from bytes at full resolution.
 pub fn decode_jp2_from_bytes(bytes: &[u8]) -> Result<DynamicImage> {

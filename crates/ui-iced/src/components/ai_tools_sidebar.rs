@@ -4,15 +4,15 @@ use std::fmt;
 
 use iced::widget::{column, pick_list, row, space, text};
 use iced::{Alignment, Element, Length};
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     BgEngineKind, BgOutputKind, BgPreviewKind, ButtonVariant, IconId, LAMA_APPROX_SIZE_MB, RembgModelKind,
     WatermarkMethodKind, WatermarkShapeKind,
 };
-use koga_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toggle_control, toolbar_icon_button};
-use koga_viewer_ui_iced_kit::quick_edit_kit::{
+use photon_image_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toggle_control, toolbar_icon_button};
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     color_picker_panel, compact_icon_label_button, labeled_slider_row, sidebar_footer_strip, standard_action_button,
 };
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 
 use crate::snapshot::{BgRemoveMsg, UiMessage, UiSnapshot, WatermarkMsg};
 

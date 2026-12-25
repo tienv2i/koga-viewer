@@ -1,7 +1,7 @@
 use iced::Element;
-use koga_viewer_ui_iced_kit::kit::floating_pill_bar;
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
-use koga_viewer_ui_kit::{PillActionItem, PillBarSpec};
+use photon_image_viewer_ui_iced_kit::kit::floating_pill_bar;
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_ui_kit::{PillActionItem, PillBarSpec};
 
 use crate::snapshot::{UiMessage, UiSnapshot};
 

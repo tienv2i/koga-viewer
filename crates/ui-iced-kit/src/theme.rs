@@ -1,9 +1,9 @@
-//! Centralized theme tokens adapted from `engine-ui` `DesignTokens` and `koga-viewer-ui-kit`.
+//! Centralized theme tokens adapted from `engine-ui` `DesignTokens` and `photon-image-viewer-ui-kit`.
 
 use iced::widget::{button, container, overlay::menu, pick_list, text_editor, text_input, toggler};
 use iced::{Border, Color, Font, Shadow, Theme, Vector, border::Radius, theme::Palette};
-use koga_viewer_engine_ui::{ButtonVariant, DesignTokens, Rgba8, UiAppearance, UiThemeMode};
-use koga_viewer_ui_kit::{ButtonInteractState, DialogMetrics, SegmentEdge, resolve_button_style, resolve_input_style};
+use photon_image_viewer_engine_ui::{ButtonVariant, DesignTokens, Rgba8, UiAppearance, UiThemeMode};
+use photon_image_viewer_ui_kit::{ButtonInteractState, DialogMetrics, SegmentEdge, resolve_button_style, resolve_input_style};
 
 pub const fn to_iced_color(c: Rgba8) -> Color {
     Color::from_rgba8(c.r, c.g, c.b, c.a as f32 / 255.0)
@@ -31,10 +31,10 @@ impl ThemeTokens {
         Self::from_appearance(
             mode,
             UiAppearance {
-                font_family: koga_viewer_engine_ui::UiFontFamily::NotoSans,
-                font_size: koga_viewer_engine_ui::UiFontSize::Medium,
-                icon_size: koga_viewer_engine_ui::UiIconSize::Standard,
-                ui_scale: koga_viewer_engine_ui::UiScalePreference::Auto,
+                font_family: photon_image_viewer_engine_ui::UiFontFamily::NotoSans,
+                font_size: photon_image_viewer_engine_ui::UiFontSize::Medium,
+                icon_size: photon_image_viewer_engine_ui::UiIconSize::Standard,
+                ui_scale: photon_image_viewer_engine_ui::UiScalePreference::Auto,
             },
         )
     }
@@ -65,9 +65,9 @@ impl ThemeTokens {
 
     pub fn to_iced_theme(self) -> Theme {
         let name = match self.mode {
-            UiThemeMode::Dark | UiThemeMode::System => "koga-viewer-dark",
-            UiThemeMode::Light => "koga-viewer-light",
-            UiThemeMode::HighContrast => "koga-viewer-high-contrast",
+            UiThemeMode::Dark | UiThemeMode::System => "photon-image-viewer-dark",
+            UiThemeMode::Light => "photon-image-viewer-light",
+            UiThemeMode::HighContrast => "photon-image-viewer-high-contrast",
         };
         Theme::custom(
             name,

@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use iced::widget::image::Handle;
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     CommandInvocation, DenoiseMethodKind, DenoiseParams, DenoiseState, ExtraToolKind, ViewerState, denoise_rgba,
 };
 use serde_json::json;

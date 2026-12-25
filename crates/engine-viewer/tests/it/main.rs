@@ -3,23 +3,23 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use image::{ImageFormat, Rgba, RgbaImage};
-use koga_viewer_engine_core::registry::Install;
-use koga_viewer_engine_core::{CommandInvocation, Session};
-use koga_viewer_engine_viewer::{DecodeBudget, LoadStatus, ViewerState, decode_file_with_budget, enable_async_decode};
+use photon_image_viewer_engine_core::registry::Install;
+use photon_image_viewer_engine_core::{CommandInvocation, Session};
+use photon_image_viewer_engine_viewer::{DecodeBudget, LoadStatus, ViewerState, decode_file_with_budget, enable_async_decode};
 use serde_json::json;
 
 fn test_session() -> Session {
     let mut install = Install::new();
-    koga_viewer_engine_ui::register(&mut install);
-    koga_viewer_engine_viewer::register(&mut install);
+    photon_image_viewer_engine_ui::register(&mut install);
+    photon_image_viewer_engine_viewer::register(&mut install);
     let mut s = Session::from_install(install);
-    let _ = koga_viewer_engine_viewer::install_viewer_controls(&mut s);
+    let _ = photon_image_viewer_engine_viewer::install_viewer_controls(&mut s);
     s
 }
 
 #[test]
 fn opens_valid_image_by_mime_and_drives_viewer_commands() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("koga_viewer_viewer_test_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_viewer_test_{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let png_path = dir.join("sample.png");
     let bad_path = dir.join("not_an_image.txt");
@@ -64,7 +64,7 @@ fn opens_valid_image_by_mime_and_drives_viewer_commands() -> Result<(), Box<dyn 
 
 #[test]
 fn streams_png_overview_when_exceeding_ram_budget() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("koga_viewer_stream_test_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_stream_test_{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let png_path = dir.join("large_pattern.png");
 
@@ -92,7 +92,7 @@ fn streams_png_overview_when_exceeding_ram_budget() -> Result<(), Box<dyn std::e
 
 #[test]
 fn async_open_populates_image_and_sibling_playlist() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::temp_dir().join(format!("koga_viewer_async_test_{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("photon_image_viewer_async_test_{}", std::process::id()));
     std::fs::create_dir_all(&dir)?;
     let p1 = dir.join("a.png");
     let p2 = dir.join("b.png");

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use koga_viewer_engine_core::registry::parse_params;
-use koga_viewer_engine_core::{CommandInvocation, CommandSource, EngineError, Result, Session};
+use photon_image_viewer_engine_core::registry::parse_params;
+use photon_image_viewer_engine_core::{CommandInvocation, CommandSource, EngineError, Result, Session};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -479,7 +479,7 @@ pub(crate) fn cmd_window_open(s: &mut Session, params: &Value) -> Result<Value> 
     let ui = s.slot_mut::<UiState>()?;
     let id = ui.fresh_id();
     let kind = p.kind.unwrap_or_else(|| "mirror".to_string());
-    let title = p.title.unwrap_or_else(|| format!("Koga Viewer ({kind})"));
+    let title = p.title.unwrap_or_else(|| format!("Photon Image Viewer ({kind})"));
     let win = LogicalWindow { id, kind, title };
     ui.windows.push(win.clone());
     ui.bump_revision();

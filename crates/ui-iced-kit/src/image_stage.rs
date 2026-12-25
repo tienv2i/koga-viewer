@@ -10,7 +10,7 @@ use iced::advanced::renderer::{self, Renderer as CoreRenderer};
 use iced::advanced::widget::tree::Tree;
 use iced::advanced::{Clipboard, Shell, Widget};
 use iced::{Element, Length, Point, Radians, Rectangle, Size, Theme, mouse};
-use koga_viewer_engine_ui::PreviewFilter;
+use photon_image_viewer_engine_ui::PreviewFilter;
 
 #[derive(Clone)]
 pub struct TileQuad {

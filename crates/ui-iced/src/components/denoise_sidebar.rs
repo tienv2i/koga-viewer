@@ -2,10 +2,10 @@
 
 use iced::widget::{column, row, space, text};
 use iced::{Alignment, Element, Length};
-use koga_viewer_engine::{ButtonVariant, DenoiseMethodKind, IconId};
-use koga_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toolbar_icon_button};
-use koga_viewer_ui_iced_kit::quick_edit_kit::{labeled_slider_row, sidebar_footer_strip, standard_action_button};
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_engine::{ButtonVariant, DenoiseMethodKind, IconId};
+use photon_image_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toolbar_icon_button};
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{labeled_slider_row, sidebar_footer_strip, standard_action_button};
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 
 use crate::snapshot::{DenoiseMsg, UiMessage, UiSnapshot};
 

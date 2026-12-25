@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn restores_all_presets_and_preserves_alpha() -> koga_viewer_engine_core::Result<()> {
+    fn restores_all_presets_and_preserves_alpha() -> photon_image_viewer_engine_core::Result<()> {
         let bg = [40u8, 80, 120, 173];
         let original = bg.repeat(240 * 200);
         for &preset in GeminiSizePreset::ALL_CANDIDATES {
@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[test]
-    fn offset_and_force_options_work_like_photon_painter() -> koga_viewer_engine_core::Result<()> {
+    fn offset_and_force_options_work_like_photon_painter() -> photon_image_viewer_engine_core::Result<()> {
         let bg = [60u8, 90, 130, 255];
         let original = bg.repeat(256 * 256);
         let mut shifted = original.clone();
@@ -437,14 +437,14 @@ mod tests {
     }
 
     #[test]
-    fn clean_image_is_unchanged() -> koga_viewer_engine_core::Result<()> {
+    fn clean_image_is_unchanged() -> photon_image_viewer_engine_core::Result<()> {
         let pixels = [100, 110, 120, 255].repeat(200 * 200);
         assert_eq!(remove_gemini_watermark_rgba(200, 200, pixels.clone(), &Default::default())?, pixels);
         Ok(())
     }
 
     #[test]
-    fn removes_porter_duff_sparkle_on_transparent_background_with_opaque_edge() -> koga_viewer_engine_core::Result<()> {
+    fn removes_porter_duff_sparkle_on_transparent_background_with_opaque_edge() -> photon_image_viewer_engine_core::Result<()> {
         let (w, h) = (256u32, 256u32);
         // Transparent background carrying arbitrary non-zero hidden RGB (like real Gemini PNGs).
         let mut original = [125u8, 122, 120, 0].repeat((w * h) as usize);

@@ -1,4 +1,4 @@
-use koga_viewer_engine_core::{CommandInvocation, Result, Session};
+use photon_image_viewer_engine_core::{CommandInvocation, Result, Session};
 use serde_json::{Value, json};
 
 /// Release version with the Git revision when built from a checkout.
@@ -12,7 +12,7 @@ pub(crate) fn open(s: &mut Session, _: &Value) -> Result<Value> {
         "fields": {
             "version": BUILD_VERSION,
             "license": env!("CARGO_PKG_LICENSE"),
-            "source": "github.com/tienv2i/koga-viewer"
+            "source": "github.com/tienv2i/photon-image-viewer"
         },
         "field_specs": [
             {"key":"version", "label":"Version", "label_key":"viewer.about.version", "kind":{"kind":"info"}, "disabled":true},

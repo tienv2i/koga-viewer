@@ -31,7 +31,7 @@ impl Class {
 /// First layer allowed to depend on a GUI toolkit (`iced`, `egui`, `eframe`).
 pub const UI_MIN_LAYER: u8 = 5;
 
-/// Workspace crate layer table (package names without `koga-viewer-` prefix).
+/// Workspace crate layer table (package names without `photon-image-viewer-` prefix).
 pub const TABLE: &[(&str, Class)] = &[
     ("engine-core", Class::Layer(0)),
     ("codecs", Class::Layer(1)),
@@ -43,7 +43,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("system-dialog", Class::Layer(5)),
     ("ui-iced-kit", Class::Layer(5)),
     ("ui-iced", Class::Layer(6)),
-    ("koga-viewer", Class::ExemptUi),
+    ("photon-image-viewer", Class::ExemptUi),
     ("xtask", Class::ExemptNoGui),
 ];
 
@@ -52,7 +52,7 @@ pub const GUI_CRATES: &[&str] =
     &["iced", "egui", "eframe", "winit", "rfd", "slint", "tauri", "gtk", "gtk4", "fltk", "druid", "dioxus", "relm4"];
 
 pub fn short_name(pkg: &str) -> &str {
-    pkg.strip_prefix("koga-viewer-").unwrap_or(pkg)
+    pkg.strip_prefix("photon-image-viewer-").unwrap_or(pkg)
 }
 
 pub fn classify(pkg: &str) -> Option<Class> {
@@ -156,25 +156,25 @@ mod tests {
     #[test]
     fn valid_downward_graph_passes() {
         let graph = [
-            c("koga-viewer-engine-core", &[("serde", false)]),
-            c("koga-viewer-engine-ui", &[("koga-viewer-engine-core", true)]),
-            c("koga-viewer-engine-viewer", &[("koga-viewer-engine-core", true), ("koga-viewer-engine-ui", true)]),
+            c("photon-image-viewer-engine-core", &[("serde", false)]),
+            c("photon-image-viewer-engine-ui", &[("photon-image-viewer-engine-core", true)]),
+            c("photon-image-viewer-engine-viewer", &[("photon-image-viewer-engine-core", true), ("photon-image-viewer-engine-ui", true)]),
             c(
-                "koga-viewer-engine",
+                "photon-image-viewer-engine",
                 &[
-                    ("koga-viewer-engine-core", true),
-                    ("koga-viewer-engine-ui", true),
-                    ("koga-viewer-engine-viewer", true),
+                    ("photon-image-viewer-engine-core", true),
+                    ("photon-image-viewer-engine-ui", true),
+                    ("photon-image-viewer-engine-viewer", true),
                 ],
             ),
-            c("koga-viewer-automation", &[("koga-viewer-engine", true)]),
-            c("koga-viewer-ui-kit", &[("koga-viewer-engine-ui", true), ("koga-viewer-engine-core", true)]),
-            c("koga-viewer-ui-iced-kit", &[("koga-viewer-ui-kit", true), ("iced", false)]),
+            c("photon-image-viewer-automation", &[("photon-image-viewer-engine", true)]),
+            c("photon-image-viewer-ui-kit", &[("photon-image-viewer-engine-ui", true), ("photon-image-viewer-engine-core", true)]),
+            c("photon-image-viewer-ui-iced-kit", &[("photon-image-viewer-ui-kit", true), ("iced", false)]),
             c(
-                "koga-viewer-ui-iced",
-                &[("koga-viewer-engine", true), ("koga-viewer-ui-iced-kit", true), ("iced", false)],
+                "photon-image-viewer-ui-iced",
+                &[("photon-image-viewer-engine", true), ("photon-image-viewer-ui-iced-kit", true), ("iced", false)],
             ),
-            c("koga-viewer", &[("koga-viewer-ui-iced", true)]),
+            c("photon-image-viewer", &[("photon-image-viewer-ui-iced", true)]),
         ];
         assert!(check(&graph).is_empty());
     }
@@ -182,10 +182,10 @@ mod tests {
     #[test]
     fn gui_in_core_or_xtask_and_upward_deps_are_rejected() {
         let v = check(&[
-            c("koga-viewer-engine-core", &[("iced", false)]),
-            c("koga-viewer-engine-viewer", &[("winit", false)]),
+            c("photon-image-viewer-engine-core", &[("iced", false)]),
+            c("photon-image-viewer-engine-viewer", &[("winit", false)]),
             c("xtask", &[("iced", false)]),
-            c("koga-viewer-ui-kit", &[("koga-viewer-ui-iced-kit", true)]),
+            c("photon-image-viewer-ui-kit", &[("photon-image-viewer-ui-iced-kit", true)]),
         ]);
         assert_eq!(v.len(), 4);
     }

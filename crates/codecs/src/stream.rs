@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::Command;
 
 use image::RgbaImage;
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 /// Streaming box-filter accumulator projecting full-resolution rows/chunks directly
 /// into an overview buffer capped at `target_max_edge` (`O(overview)` RAM).

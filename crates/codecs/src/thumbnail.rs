@@ -333,7 +333,7 @@ fn disk_cache_path(path: &Path, bucket_px: u32) -> Option<PathBuf> {
         hash ^= u64::from(*b);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    Some(base.join("koga-viewer/thumbs").join(format!("{hash:016x}_{bucket_px}.raw")))
+    Some(base.join("photon-image-viewer/thumbs").join(format!("{hash:016x}_{bucket_px}.raw")))
 }
 
 fn read_disk_thumb_cache(path: &Path, bucket_px: u32) -> Option<(u32, u32, Vec<u8>)> {
@@ -374,7 +374,7 @@ mod tests {
 
     #[test]
     fn thumbnail_decoder_preserves_aspect_and_bounds_longest_edge() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!("koga_viewer_thumb_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("photon_image_viewer_thumb_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let img_path = dir.join("wide.png");
@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn coordinator_decodes_async_via_channel_without_session_locks() -> Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!("koga_viewer_coord_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("photon_image_viewer_coord_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir)?;
         let img_path = dir.join("tile.png");

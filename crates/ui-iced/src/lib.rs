@@ -19,27 +19,27 @@ use iced::{
     Color, Element, Event, Length, Point, Size, Subscription, Task, Theme, clipboard, event, keyboard, mouse, stream,
     window,
 };
-use koga_viewer_automation::{LiveControlServer, SharedSession};
-use koga_viewer_codecs::ThumbnailCoordinator;
-pub use koga_viewer_engine::BUILD_VERSION;
-use koga_viewer_engine::{
+use photon_image_viewer_automation::{LiveControlServer, SharedSession};
+use photon_image_viewer_codecs::ThumbnailCoordinator;
+pub use photon_image_viewer_engine::BUILD_VERSION;
+use photon_image_viewer_engine::{
     AppSettings, BgEngineKind, BgPreviewMode, CommandInvocation, CommandSource, ExtraToolKind, LoadStatus,
     QuickEditPipeline, Session, StartupWindowFit, TILE_CONTENT_PX, apply_quick_edit_rgba, choose_lod,
     compute_startup_window_size, download_lama_model, download_onnx_model, enable_async_decode, remove_background_rgba,
     remove_gemini_watermark_rgba, remove_watermarks_rgba, resolve_startup_path,
 };
-use koga_viewer_system_dialog::{
+use photon_image_viewer_system_dialog::{
     SystemClipboard, SystemDialogKind, SystemDialogManager, SystemDialogSpec, run_open_file_async, run_save_file_async,
     sanitize_straight_rgba8,
 };
-use koga_viewer_ui_iced_kit::{
+use photon_image_viewer_ui_iced_kit::{
     ADWAITA_SANS_REGULAR, DebugScreenshotOutcome, KitEvent, NOTO_SERIF_REGULAR, WindowChromeConfig,
     WindowChromeMetrics, app_icon_handle, app_window_icon, capture_window_screenshot_task, detect_window_chrome_config,
     effective_ui_scale_multiplier, handle_window_chrome_event, resolve_ui_scale, system_font_scale_subscription,
     theme::ThemeTokens, ui_font, unified_header_right_inset, wrap_with_window_frame,
 };
-pub use koga_viewer_ui_iced_kit::{DEFAULT_FONT, NOTO_SANS_REGULAR, image_stage, kit, pill, theme};
-use koga_viewer_ui_kit::{
+pub use photon_image_viewer_ui_iced_kit::{DEFAULT_FONT, NOTO_SANS_REGULAR, image_stage, kit, pill, theme};
+use photon_image_viewer_ui_kit::{
     DialogMetrics, ShortcutAction, ShortcutKey, ShortcutModifiers, build_app_menu, build_canvas_context_menu,
     compute_context_entries_width, resolve_viewer_shortcut,
 };
@@ -96,7 +96,7 @@ pub fn run_gui(
     let boot_font = session
         .lock()
         .ok()
-        .and_then(|g| g.slot::<koga_viewer_engine::UiState>().ok().map(|u| u.appearance.font_family))
+        .and_then(|g| g.slot::<photon_image_viewer_engine::UiState>().ok().map(|u| u.appearance.font_family))
         .unwrap_or_default();
     iced::daemon(
         move || {
@@ -545,7 +545,7 @@ impl GuiApp {
                 if self.ready_ms.is_none() {
                     let ms = self.start_time.elapsed().as_secs_f64() * 1000.0;
                     self.ready_ms = Some(ms);
-                    eprintln!("[startup] koga-viewer-gui (iced+wgpu) window ready in {ms:.2} ms");
+                    eprintln!("[startup] photon-image-viewer-gui (iced+wgpu) window ready in {ms:.2} ms");
                 }
                 window::is_maximized(id).map(UiMessage::WindowMaximized)
             }
@@ -838,7 +838,7 @@ impl GuiApp {
         Task::none()
     }
 
-    fn handle_file_picked(&mut self, res: koga_viewer_system_dialog::SystemDialogResult) -> Task<UiMessage> {
+    fn handle_file_picked(&mut self, res: photon_image_viewer_system_dialog::SystemDialogResult) -> Task<UiMessage> {
         if !self.system_dialogs.complete(res.id) {
             return Task::none();
         }
@@ -1219,7 +1219,7 @@ impl GuiApp {
                 let _ = sender.try_send(rev);
             }),
         ) {
-            eprintln!("[koga-viewer] control server listening at {}", server.addr());
+            eprintln!("[photon-image-viewer] control server listening at {}", server.addr());
             self.control_server = Some(server);
         }
         self.sync_from_engine()
@@ -1236,7 +1236,7 @@ impl GuiApp {
         if let Ok(mut guard) = self.session.lock() {
             let _ = guard.execute_from(CommandSource::Gui { window_id, control_id }, cmd);
             self.snapshot.revision = guard.revision();
-            if let Ok(viewer) = guard.slot::<koga_viewer_engine::ViewerState>() {
+            if let Ok(viewer) = guard.slot::<photon_image_viewer_engine::ViewerState>() {
                 self.snapshot.viewer.zoom = viewer.zoom;
                 self.snapshot.viewer.fit_mode = viewer.fit_mode;
                 self.snapshot.viewer.pan = viewer.pan;
@@ -1259,7 +1259,7 @@ impl GuiApp {
 
         if let Ok(guard) = self.session.lock() {
             let next_dialog_id =
-                guard.slot::<koga_viewer_engine::UiState>().ok().and_then(|ui| ui.dialogs.last()).map(|d| d.id);
+                guard.slot::<photon_image_viewer_engine::UiState>().ok().and_then(|ui| ui.dialogs.last()).map(|d| d.id);
             if next_dialog_id.is_some() {
                 self.dragging = false;
                 self.drag_cursor = None;
@@ -1568,10 +1568,10 @@ impl GuiApp {
 
 #[allow(clippy::too_many_arguments)]
 fn is_tile_near_viewport(
-    mip: &koga_viewer_engine::MipLevel,
+    mip: &photon_image_viewer_engine::MipLevel,
     full_w: u32,
     full_h: u32,
-    viewer: &koga_viewer_engine::ViewerState,
+    viewer: &photon_image_viewer_engine::ViewerState,
     canvas: [f32; 2],
     tx: u32,
     ty: u32,
@@ -1593,7 +1593,7 @@ fn is_tile_near_viewport(
     x1 >= -margin && x0 <= canvas[0] + margin && y1 >= -margin && y0 <= canvas[1] + margin
 }
 
-fn slice_unpadded_tile(mip: &koga_viewer_engine::MipLevel, tile_x: u32, tile_y: u32) -> Option<(u32, u32, Vec<u8>)> {
+fn slice_unpadded_tile(mip: &photon_image_viewer_engine::MipLevel, tile_x: u32, tile_y: u32) -> Option<(u32, u32, Vec<u8>)> {
     let sx = tile_x.checked_mul(TILE_CONTENT_PX)?;
     let sy = tile_y.checked_mul(TILE_CONTENT_PX)?;
     if sx >= mip.width || sy >= mip.height {
@@ -1621,7 +1621,7 @@ fn window_settings(init_dims: [f32; 2], custom_titlebar: bool) -> window::Settin
         icon: app_window_icon(),
         #[cfg(target_os = "linux")]
         platform_specific: window::settings::PlatformSpecific {
-            application_id: "koga-viewer".to_string(),
+            application_id: "photon-image-viewer".to_string(),
             ..window::settings::PlatformSpecific::default()
         },
         ..window::Settings::default()

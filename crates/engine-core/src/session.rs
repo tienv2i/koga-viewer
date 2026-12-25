@@ -91,7 +91,7 @@ impl Session {
             slots.insert(meta.type_id, (meta.init)());
         }
         let initial_snaps = capture_snapshots(&slots, &install.slots);
-        let stderr_logging = std::env::var("KOGA_VIEWER_DEBUG_LOG").is_ok_and(|v| v == "1" || v == "true");
+        let stderr_logging = std::env::var("PHOTON_IMAGE_VIEWER_DEBUG_LOG").is_ok_and(|v| v == "1" || v == "true");
         let mut session = Self {
             registry,
             slots,
@@ -302,7 +302,7 @@ impl Session {
         let cli_equivalent = cmd.to_cli_string();
         if self.stderr_logging {
             let status = error.as_deref().unwrap_or("ok");
-            eprintln!("[koga-viewer][#{seq}] source={source:?} cmd={} ({duration_us}us) -> {status}", cmd.id);
+            eprintln!("[photon-image-viewer][#{seq}] source={source:?} cmd={} ({duration_us}us) -> {status}", cmd.id);
         }
         if self.debug_logs.len() >= MAX_DEBUG_LOGS {
             let _ = self.debug_logs.pop_front();

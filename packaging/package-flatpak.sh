@@ -90,9 +90,9 @@ EOF
 }
 
 build_flatpak \
-  "io.github.tienv2i.KogaViewer" \
-  "Koga-Viewer" \
-  "koga-viewer" \
-  "packaging/desktop/koga-viewer.desktop" \
-  "assets/icons/koga-viewer.png" \
-  "assets/icons/koga-viewer.svg"
+  "io.github.tienv2i.PhotonImageViewer" \
+  "Photon-Image-Viewer" \
+  "photon-image-viewer" \
+  "packaging/desktop/photon-image-viewer.desktop" \
+  "assets/icons/photon-image-viewer.png" \
+  "assets/icons/photon-image-viewer.svg"

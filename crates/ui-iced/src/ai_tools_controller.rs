@@ -5,14 +5,14 @@ use std::path::Path;
 
 use iced::Point;
 use iced::widget::image::Handle;
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     BgEngineKind, BgRemoveParams, BgRemoveState, CommandInvocation, ExtraToolKind, RembgModel, ViewerState,
     WatermarkMethodKind, WatermarkRegion, WatermarkRegionSpec, WatermarkRemoveParams, WatermarkState,
     delete_lama_model, delete_onnx_model, is_lama_model_downloaded, is_onnx_model_downloaded, onnx_models_display_dir,
     remove_background_rgba, remove_watermarks_rgba,
 };
-use koga_viewer_ui_iced_kit::quick_edit_kit::ColorPickerEvent;
-use koga_viewer_ui_kit::{
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::ColorPickerEvent;
+use photon_image_viewer_ui_kit::{
     CropDragHandle, SizeLocks, apply_crop_drag, format_hex_rgb, hit_test_crop_handle, parse_hex_rgba,
 };
 use serde_json::json;

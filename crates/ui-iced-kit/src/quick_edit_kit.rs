@@ -9,8 +9,8 @@ use iced::advanced::widget::Tree;
 use iced::advanced::{Clipboard, Shell, Widget};
 use iced::widget::{button, center, column, container, pick_list, row, slider, space, text, text_input};
 use iced::{Alignment, Border, Color, Element, Length, Padding, Point, Rectangle, Size, Theme, mouse};
-use koga_viewer_engine_ui::{ButtonVariant, IconId};
-use koga_viewer_ui_kit::{ButtonSize, SizeFormState, SizeLockField};
+use photon_image_viewer_engine_ui::{ButtonVariant, IconId};
+use photon_image_viewer_ui_kit::{ButtonSize, SizeFormState, SizeLockField};
 
 use crate::kit::toolbar_icon_button;
 use crate::overlay_tooltip::overlay_safe_tooltip;
@@ -112,8 +112,8 @@ pub fn size_dimensions_form<'a, Message: Clone + 'a>(
 
     // Width row: [label] [input] [px/%] [lock]
     let w_unit_lbl = match state.width_unit {
-        koga_viewer_ui_kit::SizeUnit::Px => labels.unit_px.clone(),
-        koga_viewer_ui_kit::SizeUnit::Percent => labels.unit_pct.clone(),
+        photon_image_viewer_ui_kit::SizeUnit::Px => labels.unit_px.clone(),
+        photon_image_viewer_ui_kit::SizeUnit::Percent => labels.unit_pct.clone(),
     };
     let on_w = on_event.clone();
     let on_ws = on_event.clone();
@@ -143,8 +143,8 @@ pub fn size_dimensions_form<'a, Message: Clone + 'a>(
 
     // Height row: [label] [input] [px/%] [lock]
     let h_unit_lbl = match state.height_unit {
-        koga_viewer_ui_kit::SizeUnit::Px => labels.unit_px.clone(),
-        koga_viewer_ui_kit::SizeUnit::Percent => labels.unit_pct.clone(),
+        photon_image_viewer_ui_kit::SizeUnit::Px => labels.unit_px.clone(),
+        photon_image_viewer_ui_kit::SizeUnit::Percent => labels.unit_pct.clone(),
     };
     let on_h = on_event.clone();
     let on_hs = on_event.clone();

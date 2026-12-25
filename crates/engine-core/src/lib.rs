@@ -41,10 +41,10 @@ impl CommandInvocation {
         Self { id: id.into(), params }
     }
 
-    /// Formats this invocation as a reproducible `koga-viewer-cli run` command.
+    /// Formats this invocation as a reproducible `photon-image-viewer-cli run` command.
     pub fn to_cli_string(&self) -> String {
         let json = serde_json::to_string(&self.params).unwrap_or_else(|_| "{}".to_string());
-        format!("koga-viewer-cli run {} --params '{}'", self.id, json)
+        format!("photon-image-viewer-cli run {} --params '{}'", self.id, json)
     }
 }
 

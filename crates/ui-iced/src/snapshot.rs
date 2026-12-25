@@ -6,17 +6,17 @@ use std::path::PathBuf;
 use iced::futures::channel::mpsc;
 use iced::widget::image::Handle;
 use iced::{Point, Size, mouse, window};
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ControlStatus, DebugLogEntry,
     DenoiseMethodKind, DenoiseState, EditAnchor9, EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind,
     GeminiDetectionReport, GeminiModeKind, GeminiSizeKind, GeminiWatermarkState, QuickEditState, QuickEditTab,
     RembgModelKind, Session, UiState, ViewerState, WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind,
     WatermarkState,
 };
-use koga_viewer_system_dialog::SystemDialogResult;
-use koga_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
-use koga_viewer_ui_iced_kit::{ControlLookup, KitEvent};
-use koga_viewer_ui_kit::{CropDragHandle, ShortcutAction, SizeFormState};
+use photon_image_viewer_system_dialog::SystemDialogResult;
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
+use photon_image_viewer_ui_iced_kit::{ControlLookup, KitEvent};
+use photon_image_viewer_ui_kit::{CropDragHandle, ShortcutAction, SizeFormState};
 use serde_json::Value;
 
 pub type TileKey = (u64, u8, u32, u32);
@@ -341,7 +341,7 @@ impl UiSnapshot {
                 };
                 let dirty = if has_unsaved { " *" } else { "" };
                 format!(
-                    "Koga Viewer — {}{} ({}x{}, {}) | {:.0}% | {:.0}°",
+                    "Photon Image Viewer — {}{} ({}x{}, {}) | {:.0}% | {:.0}°",
                     img.name,
                     dirty,
                     img.width,
@@ -351,7 +351,7 @@ impl UiSnapshot {
                     self.viewer.rotation_deg
                 )
             }
-            None => "Koga Viewer".to_string(),
+            None => "Photon Image Viewer".to_string(),
         }
     }
 }
@@ -544,17 +544,17 @@ pub enum UiMessage {
     WindowMaximized(bool),
     WindowRescaled(window::Id),
     SystemScaleChanged(f32),
-    WindowChrome(window::Id, koga_viewer_ui_iced_kit::WindowChromeEvent),
+    WindowChrome(window::Id, photon_image_viewer_ui_iced_kit::WindowChromeEvent),
     WindowClosed(window::Id),
     FrameTick,
-    DebugScreenshotDone(koga_viewer_ui_iced_kit::DebugScreenshotOutcome),
+    DebugScreenshotDone(photon_image_viewer_ui_iced_kit::DebugScreenshotOutcome),
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
 
-    use koga_viewer_engine::{CommandInvocation, Session};
+    use photon_image_viewer_engine::{CommandInvocation, Session};
     use serde_json::json;
 
     use super::UiSnapshot;

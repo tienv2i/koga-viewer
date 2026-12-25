@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use image::RgbaImage;
 use image::imageops::blur;
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 use crate::bg_onnx::{model_spec, run_onnx_mask};
 use crate::encode::encode_rgba_image;

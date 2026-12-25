@@ -3,10 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use koga_viewer_codecs::{DenoiseMethod, DenoiseParams, denoise_and_encode_rgba, estimate_noise_level};
-use koga_viewer_engine_core::registry::{CommandSpec, Table, parse_params};
-use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
-use koga_viewer_engine_ui::UiState;
+use photon_image_viewer_codecs::{DenoiseMethod, DenoiseParams, denoise_and_encode_rgba, estimate_noise_level};
+use photon_image_viewer_engine_core::registry::{CommandSpec, Table, parse_params};
+use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+use photon_image_viewer_engine_ui::UiState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -302,7 +302,7 @@ const fn default_quality() -> u8 {
 mod tests {
     use std::sync::Arc;
 
-    use koga_viewer_engine_core::registry::Install;
+    use photon_image_viewer_engine_core::registry::Install;
 
     use super::*;
     use crate::state::LoadedImage;
@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn denoise_params_and_auto_estimate_are_undoable() -> Result<()> {
         let mut install = Install::new();
-        koga_viewer_engine_ui::register(&mut install);
+        photon_image_viewer_engine_ui::register(&mut install);
         crate::register(&mut install);
         let mut s = Session::from_install(install);
         if let Ok(v) = s.slot_mut::<ViewerState>() {

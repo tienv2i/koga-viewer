@@ -1,12 +1,12 @@
 //! Extra Tools lifecycle: automatic activation on tool open/switch and unsaved-changes prompt (`L2`, zero GUI).
 
-use koga_viewer_codecs::{
+use photon_image_viewer_codecs::{
     GeminiWatermarkParams, is_lama_model_downloaded, is_onnx_model_downloaded, remove_gemini_watermark_for_preview,
     remove_gemini_watermark_with_report,
 };
-use koga_viewer_engine_core::registry::parse_params;
-use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
-use koga_viewer_engine_ui::UiState;
+use photon_image_viewer_engine_core::registry::parse_params;
+use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+use photon_image_viewer_engine_ui::UiState;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -308,7 +308,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use koga_viewer_engine_core::registry::Install;
+    use photon_image_viewer_engine_core::registry::Install;
 
     use super::*;
 
@@ -328,11 +328,11 @@ mod tests {
         std::fs::create_dir_all(&dir)?;
         let img_path = dir.join("sample.png");
         let rgba = vec![240u8; 64 * 64 * 4];
-        let encoded = koga_viewer_codecs::apply_quick_edit_and_encode(64, 64, rgba, &Default::default(), "png", 92)?;
+        let encoded = photon_image_viewer_codecs::apply_quick_edit_and_encode(64, 64, rgba, &Default::default(), "png", 92)?;
         std::fs::write(&img_path, encoded.2)?;
 
         let mut install = Install::new();
-        koga_viewer_engine_ui::register(&mut install);
+        photon_image_viewer_engine_ui::register(&mut install);
         crate::register(&mut install);
         let mut s = Session::from_install(install);
         s.execute(CommandInvocation::new("viewer.openFile", json!({ "path": img_path.to_string_lossy() })))?;

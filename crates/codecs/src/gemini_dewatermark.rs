@@ -6,7 +6,7 @@ mod resized;
 mod templates;
 
 use image::RgbaImage;
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 use crate::edit::{EditCropRect, clamp_crop_rect};
 use crate::encode::encode_rgba_image;

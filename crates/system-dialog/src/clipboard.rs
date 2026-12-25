@@ -53,7 +53,7 @@ impl SystemClipboard {
     #[must_use]
     pub fn new() -> Self {
         let (tx, rx) = mpsc::channel();
-        let spawned = std::thread::Builder::new().name("koga-viewer-clipboard".to_string()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("photon-image-viewer-clipboard".to_string()).spawn(move || {
             clipboard_worker_loop(rx);
         });
         match spawned {

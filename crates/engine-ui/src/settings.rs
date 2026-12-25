@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use koga_viewer_engine_core::registry::{CommandSpec, Table, always_enabled, parse_params};
-use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+use photon_image_viewer_engine_core::registry::{CommandSpec, Table, always_enabled, parse_params};
+use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -116,7 +116,7 @@ const fn default_true() -> bool {
     true
 }
 
-/// Persisted user preferences for Koga Viewer.
+/// Persisted user preferences for Photon Image Viewer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
     #[serde(default)]
@@ -163,9 +163,9 @@ impl Default for AppSettings {
 }
 
 impl AppSettings {
-    /// Resolves the default user config file path (`$XDG_CONFIG_HOME/koga-viewer/settings.json`).
+    /// Resolves the default user config file path (`$XDG_CONFIG_HOME/photon-image-viewer/settings.json`).
     pub fn default_path() -> Option<PathBuf> {
-        if let Ok(custom) = std::env::var("KOGA_VIEWER_SETTINGS")
+        if let Ok(custom) = std::env::var("PHOTON_IMAGE_VIEWER_SETTINGS")
             && !custom.trim().is_empty()
         {
             return Some(PathBuf::from(custom));
@@ -173,17 +173,17 @@ impl AppSettings {
         if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
             && !xdg.trim().is_empty()
         {
-            return Some(PathBuf::from(xdg).join("koga-viewer/settings.json"));
+            return Some(PathBuf::from(xdg).join("photon-image-viewer/settings.json"));
         }
         if let Ok(home) = std::env::var("HOME")
             && !home.trim().is_empty()
         {
-            return Some(PathBuf::from(home).join(".config/koga-viewer/settings.json"));
+            return Some(PathBuf::from(home).join(".config/photon-image-viewer/settings.json"));
         }
         std::env::var("APPDATA")
             .ok()
             .filter(|v| !v.trim().is_empty())
-            .map(|a| PathBuf::from(a).join("koga-viewer/settings.json"))
+            .map(|a| PathBuf::from(a).join("photon-image-viewer/settings.json"))
     }
 
     /// Reads settings from `path`, returning defaults if missing or malformed.
@@ -885,7 +885,7 @@ mod tests {
 
     #[test]
     fn settings_round_trip_preserves_all_fields() -> std::result::Result<(), Box<dyn std::error::Error>> {
-        let dir = std::env::temp_dir().join(format!("koga_viewer_settings_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("photon_image_viewer_settings_test_{}", std::process::id()));
         let path = dir.join("settings.json");
 
         let cfg = AppSettings {

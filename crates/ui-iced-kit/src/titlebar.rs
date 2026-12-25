@@ -1,7 +1,7 @@
 //! Shared client-side window titlebar and perimeter resize chrome (`L5`, `iced`).
 //!
 //! Activated automatically on GNOME Wayland sessions (where Mutter omits `xdg-decoration` SSD)
-//! so `Koga Viewer` stays 100% native Wayland with crisp fractional
+//! so `Photon Image Viewer` stays 100% native Wayland with crisp fractional
 //! scaling, GNOME `button-layout` parity, and `DesignTokens`-aligned visuals.
 
 use std::time::{Duration, Instant};
@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use iced::widget::image::Handle;
 use iced::widget::{button, center, column, container, image, mouse_area, row, space, stack, text};
 use iced::{Alignment, Border, Color, Element, Length, Shadow, Task, Vector, mouse, window};
-use koga_viewer_engine_ui::IconId;
-use koga_viewer_ui_kit::{
+use photon_image_viewer_engine_ui::IconId;
+use photon_image_viewer_ui_kit::{
     TitlebarDoubleClickAction, WindowChromeConfig, WindowChromeMetrics, WindowControlButton, WindowResizeEdge,
 };
 
@@ -441,7 +441,7 @@ fn resize_perimeter_overlay<'a, M: Clone + 'a>(
 
 #[cfg(test)]
 mod tests {
-    use koga_viewer_ui_kit::WindowButtonLayout;
+    use photon_image_viewer_ui_kit::WindowButtonLayout;
 
     use super::*;
 

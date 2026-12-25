@@ -15,7 +15,7 @@ mod state;
 mod trash;
 pub mod watermark;
 
-use koga_viewer_engine_core::registry::Install;
+use photon_image_viewer_engine_core::registry::Install;
 
 pub use bg_remove::{BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, RembgModelKind, bg_remove_table};
 pub use controls::install_viewer_controls;
@@ -23,7 +23,7 @@ pub use denoise::{DenoiseMethodKind, DenoiseState, denoise_table};
 pub use export::{compute_startup_window_size, resolve_startup_path};
 pub use gemini::{GeminiCornerKind, GeminiModeKind, GeminiSizeKind, GeminiWatermarkState, gemini_table};
 pub use handlers::{enable_async_decode, enable_async_decode_with, viewer_table};
-pub use koga_viewer_codecs::{
+pub use photon_image_viewer_codecs::{
     Anchor9, BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, DecodeBudget, DecodedImageData, DenoiseMethod,
     DenoiseParams, EDGE_NAV_ZONE_WIDTH, EditCropRect, GeminiCorner, GeminiDetectionReport, GeminiRemoveMode,
     GeminiSizePreset, GeminiWatermarkParams, LAMA_APPROX_SIZE_MB, LAMA_MODEL_FILE, MipLevel, OnnxModelSpec, PadFill,

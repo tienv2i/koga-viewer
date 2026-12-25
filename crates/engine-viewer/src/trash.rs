@@ -6,9 +6,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use koga_viewer_engine_core::registry::parse_params;
-use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
-use koga_viewer_engine_ui::UiState;
+use photon_image_viewer_engine_core::registry::parse_params;
+use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+use photon_image_viewer_engine_ui::UiState;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -93,12 +93,12 @@ fn detach_trashed_entry(s: &mut Session, target: &Path) -> Result<(Option<PathBu
     Ok((next_path, remaining, v.playlist_epoch))
 }
 
-/// Resolves the Trash base folder (`override` -> `KOGA_VIEWER_TRASH_DIR` -> `$XDG_DATA_HOME/Trash` -> `~/.local/share/Trash`).
+/// Resolves the Trash base folder (`override` -> `PHOTON_IMAGE_VIEWER_TRASH_DIR` -> `$XDG_DATA_HOME/Trash` -> `~/.local/share/Trash`).
 pub fn resolve_trash_dir(explicit: Option<&str>) -> Result<PathBuf> {
     if let Some(dir) = explicit.filter(|d| !d.trim().is_empty()) {
         return Ok(PathBuf::from(dir));
     }
-    if let Ok(env_dir) = std::env::var("KOGA_VIEWER_TRASH_DIR")
+    if let Ok(env_dir) = std::env::var("PHOTON_IMAGE_VIEWER_TRASH_DIR")
         && !env_dir.trim().is_empty()
     {
         return Ok(PathBuf::from(env_dir));

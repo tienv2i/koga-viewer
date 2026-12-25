@@ -1,8 +1,8 @@
 //! Domain-agnostic toolbar and floating capsule pill-bar metrics, specs & layout geometry (`L4`, zero GUI).
 //!
-//! Shared identically by `ui-iced`, `ui-egui`, `koga-viewer-editor`, and external applications.
+//! Shared identically by `ui-iced`, `ui-egui`, `photon-image-viewer-editor`, and external applications.
 
-use koga_viewer_engine_ui::DesignTokens;
+use photon_image_viewer_engine_ui::DesignTokens;
 
 /// Shared horizontal top/bottom toolbar layout metrics derived from [`DesignTokens`].
 #[derive(Clone, Copy, Debug, PartialEq)]

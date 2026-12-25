@@ -75,9 +75,9 @@ EOF
 }
 
 build_appimage \
-  "Koga-Viewer" \
-  "koga-viewer" \
-  "packaging/desktop/koga-viewer.desktop" \
-  "koga-viewer" \
-  "assets/icons/koga-viewer.png" \
-  "assets/icons/koga-viewer.svg"
+  "Photon-Image-Viewer" \
+  "photon-image-viewer" \
+  "packaging/desktop/photon-image-viewer.desktop" \
+  "photon-image-viewer" \
+  "assets/icons/photon-image-viewer.png" \
+  "assets/icons/photon-image-viewer.svg"

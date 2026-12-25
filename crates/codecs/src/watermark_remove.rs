@@ -7,7 +7,7 @@
 //! - `AiInpaint`: native `ort` LaMa ONNX neural inpainting on context-cropped `512×512` neighborhoods
 
 use image::RgbaImage;
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 use crate::edit::{EditCropRect, clamp_crop_rect};
 use crate::encode::encode_rgba_image;

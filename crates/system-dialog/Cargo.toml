@@ -1,5 +1,5 @@
 [package]
-name = "koga-viewer-system-dialog"
+name = "photon-image-viewer-system-dialog"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

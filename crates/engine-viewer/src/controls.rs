@@ -1,5 +1,5 @@
-use koga_viewer_engine_core::{Result, Session};
-use koga_viewer_engine_ui::{ButtonVariant, ControlSpec, IconId, UiState};
+use photon_image_viewer_engine_core::{Result, Session};
+use photon_image_viewer_engine_ui::{ButtonVariant, ControlSpec, IconId, UiState};
 use serde_json::json;
 
 struct ViewerCtrlDef {

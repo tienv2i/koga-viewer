@@ -103,20 +103,20 @@ jobs:
 
       - name: Build release binary
         run: |
-          cargo build --release --locked -p koga-viewer
+          cargo build --release --locked -p photon-image-viewer
 
       - name: Stage stripped binary and tarball
         shell: bash
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          STAGE="koga-viewer-${TAG}-x86_64-unknown-linux-gnu"
+          STAGE="photon-image-viewer-${TAG}-x86_64-unknown-linux-gnu"
           mkdir -p "bin-stage" "dist/${STAGE}/icons"
-          cp "target/release/koga-viewer" "bin-stage/koga-viewer"
-          strip "bin-stage/koga-viewer" || true
-          chmod 0755 "bin-stage/koga-viewer"
-          cp "bin-stage/koga-viewer" "dist/${STAGE}/koga-viewer"
-          cp assets/icons/koga-viewer.svg "dist/${STAGE}/icons/"
-          cp packaging/desktop/koga-viewer.desktop "dist/${STAGE}/"
+          cp "target/release/photon-image-viewer" "bin-stage/photon-image-viewer"
+          strip "bin-stage/photon-image-viewer" || true
+          chmod 0755 "bin-stage/photon-image-viewer"
+          cp "bin-stage/photon-image-viewer" "dist/${STAGE}/photon-image-viewer"
+          cp assets/icons/photon-image-viewer.svg "dist/${STAGE}/icons/"
+          cp packaging/desktop/photon-image-viewer.desktop "dist/${STAGE}/"
           cp README.md "dist/${STAGE}/"
           tar -C dist -czf "dist/${STAGE}.tar.gz" "${STAGE}"
           rm -rf "dist/${STAGE}"

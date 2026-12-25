@@ -1,4 +1,4 @@
-# Koga Viewer (`koga-viewer`)
+# Photon Image Viewer (`photon-image-viewer`)
 
 Fast, GPU-accelerated, engine-first image viewer built with Rust, `iced`, and `wgpu`.
 
@@ -8,21 +8,21 @@ Uses a layered headless Engine Core (`L0`–`L3`), Shared Media Codecs (`L1`), P
 
 - **Supported Image Formats**: `PNG`, `JPEG`, `WebP`, `GIF`, `BMP`, `TIFF`, `AVIF` (in-process `avif-native`/`dav1d`), `JP2`/`J2K`/`JPX` (pure-Rust `hayro-jpeg2000`), `HEIC`/`HEIF` (via optional `ffmpeg`/`libheif`/`imagemagick`), `ICNS`, `ICO` with EXIF auto-orientation and IFD1 embedded thumbnail extraction.
 - **High-Speed Pipelined Decoding**: `BufReader` streaming, `Tier 2` `512×512` padded-tile mip pyramids for `> 4096 px` images, `Tier 3` low-RAM streaming overview (`> 512 MiB` raw PNG/TIFF/JPEG), async background sibling scan, and local GUI GPU thumbnail LRU cache (`ThumbnailCoordinator`).
-- **Desktop Polish & Automation**: Native Wayland `text-scaling-factor` scaling + GNOME-aware `window_titlebar` (`KOGA_VIEWER_CSD`), custom SVG/PNG app icon (`assets/icons/koga-viewer.*`), persistent settings (`~/.config/koga-viewer/settings.json`), tabbed Settings (`General`, `Appearance`, `Debug` IME test), floating capsule bottom bar, EN/VI i18n, keyboard shortcuts, locked modal dialogs with Live Preview, Freedesktop Trash (`Del`), and loopback TCP JSON-lines RPC (`LiveControlServer`).
+- **Desktop Polish & Automation**: Native Wayland `text-scaling-factor` scaling + GNOME-aware `window_titlebar` (`PHOTON_IMAGE_VIEWER_CSD`), custom SVG/PNG app icon (`assets/icons/photon-image-viewer.*`), persistent settings (`~/.config/photon-image-viewer/settings.json`), tabbed Settings (`General`, `Appearance`, `Debug` IME test), floating capsule bottom bar, EN/VI i18n, keyboard shortcuts, locked modal dialogs with Live Preview, Freedesktop Trash (`Del`), and loopback TCP JSON-lines RPC (`LiveControlServer`).
 
 ## Install or update from GitHub
 
 On Linux x86_64 with glibc, Bash, curl, GNU tar, coreutils, awk and the dav1d runtime, run the following as your normal user.
 
 ```sh
-curl -fsSL https://github.com/tienv2i/koga-viewer/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/tienv2i/photon-image-viewer/releases/latest/download/install.sh | bash
 ```
 
 To upgrade with a saved script (v1.0.3 or newer), run `bash install.sh --update`. It resolves the latest stable GitHub release and reinstalls it without changing your settings. Running the script without arguments installs its pinned release.
 
-Open **Menu → About Koga Viewer** or run `koga-viewer --version` to see the release version and the eight-character Git revision. Builds without Git metadata show the release version alone.
+Open **Menu → About Photon Image Viewer** or run `photon-image-viewer --version` to see the release version and the eight-character Git revision. Builds without Git metadata show the release version alone.
 
-Each release's script downloads its matching archive, checks SHA-256 and tests the binary before replacing `~/.local/bin/koga-viewer`. Launch Koga Viewer from the applications menu or run `~/.local/bin/koga-viewer`. The desktop entry and icon use `$XDG_DATA_HOME`, defaulting to `~/.local/share`.
+Each release's script downloads its matching archive, checks SHA-256 and tests the binary before replacing `~/.local/bin/photon-image-viewer`. Launch Photon Image Viewer from the applications menu or run `~/.local/bin/photon-image-viewer`. The desktop entry and icon use `$XDG_DATA_HOME`, defaulting to `~/.local/share`.
 
 ## Build, Test, Benchmark & Install
 
@@ -46,7 +46,7 @@ cargo xtask uninstall viewer
 ## Run
 
 ```sh
-cargo run --release -p koga-viewer -- path/to/image.png
+cargo run --release -p photon-image-viewer -- path/to/image.png
 ```
 
 ## Documentation

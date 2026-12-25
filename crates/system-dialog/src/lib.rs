@@ -334,7 +334,7 @@ async fn pick_color_via_xdg_portal_async() -> Option<Option<[u8; 4]>> {
     let unique_name = conn.unique_name()?.as_str();
     let sender = unique_name.trim_start_matches(':').replace('.', "_");
     let seq = TOKEN_SEQ.fetch_add(1, Ordering::Relaxed);
-    let token = format!("koga_viewer_{}_{seq}", std::process::id());
+    let token = format!("photon_image_viewer_{}_{seq}", std::process::id());
     let expected_path = format!("/org/freedesktop/portal/desktop/request/{sender}/{token}");
 
     let request_proxy = zbus::Proxy::new(
@@ -476,7 +476,7 @@ mod tests {
 
     #[test]
     fn parses_xdg_portal_hex_and_rgb_screen_color_outputs() {
-        let portal = "/org/freedesktop/portal/desktop/request/1_2/koga_viewer_1: org.freedesktop.portal.Request.Response (uint32 0, {'color': <(0.5, 0.25, 1.0)>})";
+        let portal = "/org/freedesktop/portal/desktop/request/1_2/photon_image_viewer_1: org.freedesktop.portal.Request.Response (uint32 0, {'color': <(0.5, 0.25, 1.0)>})";
         assert_eq!(parse_screen_color_output(portal), Some([128, 64, 255, 255]));
         assert_eq!(parse_screen_color_output("#3a7bd5\n"), Some([0x3a, 0x7b, 0xd5, 255]));
         assert_eq!(parse_screen_color_output("rgb(10, 200, 80)"), Some([10, 200, 80, 255]));

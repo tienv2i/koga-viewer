@@ -28,16 +28,16 @@ rfd = "0.18"
 arboard = { version = "3", features = ["image-data", "wayland-data-control"] }
 
 # Internal workspace crates
-koga-viewer-codecs = { path = "crates/codecs" }
-koga-viewer-engine-core = { path = "crates/engine-core" }
-koga-viewer-engine-ui = { path = "crates/engine-ui" }
-koga-viewer-engine-viewer = { path = "crates/engine-viewer" }
-koga-viewer-engine = { path = "crates/engine" }
-koga-viewer-automation = { path = "crates/automation" }
-koga-viewer-system-dialog = { path = "crates/system-dialog" }
-koga-viewer-ui-kit = { path = "crates/ui-kit" }
-koga-viewer-ui-iced-kit = { path = "crates/ui-iced-kit" }
-koga-viewer-ui-iced = { path = "crates/ui-iced" }
+photon-image-viewer-codecs = { path = "crates/codecs" }
+photon-image-viewer-engine-core = { path = "crates/engine-core" }
+photon-image-viewer-engine-ui = { path = "crates/engine-ui" }
+photon-image-viewer-engine-viewer = { path = "crates/engine-viewer" }
+photon-image-viewer-engine = { path = "crates/engine" }
+photon-image-viewer-automation = { path = "crates/automation" }
+photon-image-viewer-system-dialog = { path = "crates/system-dialog" }
+photon-image-viewer-ui-kit = { path = "crates/ui-kit" }
+photon-image-viewer-ui-iced-kit = { path = "crates/ui-iced-kit" }
+photon-image-viewer-ui-iced = { path = "crates/ui-iced" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -62,8 +62,8 @@ debug = false
 opt-level = 1
 debug = "line-tables-only"
 
-[profile.dev.package.koga-viewer-codecs]
+[profile.dev.package.photon-image-viewer-codecs]
 opt-level = 2
 
-[profile.dev.package.koga-viewer-engine-viewer]
+[profile.dev.package.photon-image-viewer-engine-viewer]
 opt-level = 2

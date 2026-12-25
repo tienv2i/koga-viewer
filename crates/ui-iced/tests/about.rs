@@ -1,7 +1,7 @@
 use iced::{Point, Size, widget::space};
-use koga_viewer_engine::{BUILD_VERSION, CommandInvocation, Session, UiState, UiThemeMode};
-use koga_viewer_ui_iced_kit::{kit, theme::ThemeTokens};
-use koga_viewer_ui_kit::{
+use photon_image_viewer_engine::{BUILD_VERSION, CommandInvocation, Session, UiState, UiThemeMode};
+use photon_image_viewer_ui_iced_kit::{kit, theme::ThemeTokens};
+use photon_image_viewer_ui_kit::{
     ContextMenuEntry, DialogMetrics, DialogViewModel, build_app_menu, compute_context_entries_width,
 };
 use serde_json::json;
@@ -9,7 +9,7 @@ use serde_json::json;
 #[test]
 fn about_is_available_without_an_image_and_closes_cleanly() -> Result<(), Box<dyn std::error::Error>> {
     for (locale, title, version, close) in
-        [("en", "About Koga Viewer", "Version", "Close"), ("vi", "Giới thiệu Koga Viewer", "Phiên bản", "Đóng")]
+        [("en", "About Photon Image Viewer", "Version", "Close"), ("vi", "Giới thiệu Photon Image Viewer", "Phiên bản", "Đóng")]
     {
         let mut session = Session::viewer();
         session.execute(CommandInvocation::new("ui.locale.set", json!({"locale":locale})))?;

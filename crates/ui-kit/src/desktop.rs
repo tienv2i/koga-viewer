@@ -27,9 +27,9 @@ pub const MIN_FONT_SCALE: f32 = 0.5;
 pub const MAX_FONT_SCALE: f32 = 4.0;
 
 #[cfg(target_os = "linux")]
-const CUSTOM_CSD_ENV: &str = "KOGA_VIEWER_CSD";
+const CUSTOM_CSD_ENV: &str = "PHOTON_IMAGE_VIEWER_CSD";
 #[cfg(target_os = "linux")]
-const UI_SCALE_OVERRIDE_ENV: &str = "KOGA_VIEWER_UI_SCALE";
+const UI_SCALE_OVERRIDE_ENV: &str = "PHOTON_IMAGE_VIEWER_UI_SCALE";
 
 /// Detected desktop environment family used to pick the right font/DPI scaling source.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -223,8 +223,8 @@ pub fn is_wayland_env(wayland_display: Option<&str>, wayland_socket: Option<&str
 
 /// Pure decision helper: whether to use the shared client-side `window_titlebar`.
 ///
-/// - `KOGA_VIEWER_CSD=1/true/yes` forces custom titlebar on any desktop.
-/// - `KOGA_VIEWER_CSD=0/false/no` keeps native OS/WM decorations everywhere.
+/// - `PHOTON_IMAGE_VIEWER_CSD=1/true/yes` forces custom titlebar on any desktop.
+/// - `PHOTON_IMAGE_VIEWER_CSD=0/false/no` keeps native OS/WM decorations everywhere.
 /// - Default: enabled automatically on **GNOME Wayland** (where Mutter omits `xdg-decoration` SSD)
 ///   and disabled everywhere else (KDE/Sway/Hyprland Wayland SSD, X11, Windows, macOS).
 pub fn should_use_custom_window_chrome(session: DesktopSessionEnv<'_>) -> bool {
@@ -436,9 +436,9 @@ pub fn effective_ui_scale_multiplier() -> f32 {
     if is_wayland_session() { detect_system_font_scale() } else { 1.0 }
 }
 
-/// Resolves the effective UI scale multiplier from a user [`koga_viewer_engine_ui::UiScalePreference`]
+/// Resolves the effective UI scale multiplier from a user [`photon_image_viewer_engine_ui::UiScalePreference`]
 /// and the live OS scale multiplier (`system_multiplier`).
-pub fn resolve_ui_scale(pref: koga_viewer_engine_ui::UiScalePreference, system_multiplier: f32) -> f32 {
+pub fn resolve_ui_scale(pref: photon_image_viewer_engine_ui::UiScalePreference, system_multiplier: f32) -> f32 {
     pref.fixed_multiplier().unwrap_or(system_multiplier).clamp(MIN_FONT_SCALE, MAX_FONT_SCALE)
 }
 
@@ -704,8 +704,8 @@ mod tests {
         assert_eq!(parse_kcmfonts_dpi_scale("[General]\nforceFontDPI=120\n"), Some(1.25));
         assert_eq!(parse_kcmfonts_dpi_scale("[General]\nforceFontDPI=0\n"), None);
         assert_eq!(parse_kcmfonts_dpi_scale("[General]\nantiAliasing=true\n"), None);
-        assert_eq!(resolve_ui_scale(koga_viewer_engine_ui::UiScalePreference::Auto, 1.15), 1.15);
-        assert_eq!(resolve_ui_scale(koga_viewer_engine_ui::UiScalePreference::Scale125, 1.15), 1.25);
-        assert_eq!(resolve_ui_scale(koga_viewer_engine_ui::UiScalePreference::Scale85, 1.0), 0.85);
+        assert_eq!(resolve_ui_scale(photon_image_viewer_engine_ui::UiScalePreference::Auto, 1.15), 1.15);
+        assert_eq!(resolve_ui_scale(photon_image_viewer_engine_ui::UiScalePreference::Scale125, 1.15), 1.25);
+        assert_eq!(resolve_ui_scale(photon_image_viewer_engine_ui::UiScalePreference::Scale85, 1.0), 0.85);
     }
 }

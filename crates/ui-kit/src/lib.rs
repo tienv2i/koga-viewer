@@ -1,6 +1,6 @@
 //! Shared pure UI-Kit models, tokens, button styles, and modal dialog specs (`L4`, zero GUI).
 //!
-//! Consumed by `koga-viewer-ui-iced-kit` and `koga-viewer-ui-iced` so buttons, inputs, toolbars,
+//! Consumed by `photon-image-viewer-ui-iced-kit` and `photon-image-viewer-ui-iced` so buttons, inputs, toolbars,
 //! menus, shortcuts, and modal dialogs share unified visuals and layout rules.
 
 pub mod button;
@@ -13,7 +13,7 @@ pub mod shortcuts;
 pub mod size_form;
 pub mod toolbar;
 
-use koga_viewer_engine_ui::{DesignTokens, Rgba8};
+use photon_image_viewer_engine_ui::{DesignTokens, Rgba8};
 
 pub use button::{
     ButtonInteractState, ButtonModel, ButtonSize, ButtonStyle, SegmentEdge, ToggleSwitchMetrics, resolve_button_style,
@@ -67,7 +67,7 @@ pub const fn resolve_input_style(tokens: &DesignTokens, focused: bool) -> InputS
 #[cfg(test)]
 mod tests {
     use super::*;
-    use koga_viewer_engine_ui::{ButtonVariant, UiThemeMode};
+    use photon_image_viewer_engine_ui::{ButtonVariant, UiThemeMode};
 
     #[test]
     fn primary_button_uses_accessible_contrast_on_all_themes() {

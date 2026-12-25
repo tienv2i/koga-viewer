@@ -1,7 +1,7 @@
 //! Pure-Rust Apple `.icns` container decoder (`L1`, zero external dependencies).
 
 use image::{DynamicImage, RgbaImage};
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 /// Decodes the highest-resolution icon image stored inside an Apple `.icns` payload.
 pub fn decode_icns_from_bytes(bytes: &[u8]) -> Result<DynamicImage> {

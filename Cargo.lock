@@ -1844,125 +1844,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
-name = "koga-viewer"
-version = "1.1.0"
-dependencies = [
- "clap",
- "koga-viewer-ui-iced",
-]
-
-[[package]]
-name = "koga-viewer-automation"
-version = "1.1.0"
-dependencies = [
- "koga-viewer-engine",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "koga-viewer-codecs"
-version = "1.1.0"
-dependencies = [
- "hayro-jpeg2000",
- "image",
- "koga-viewer-engine-core",
- "ort",
- "png",
- "tiff",
- "ureq",
-]
-
-[[package]]
-name = "koga-viewer-engine"
-version = "1.1.0"
-dependencies = [
- "image",
- "koga-viewer-codecs",
- "koga-viewer-engine-core",
- "koga-viewer-engine-ui",
- "koga-viewer-engine-viewer",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "koga-viewer-engine-core"
-version = "1.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "koga-viewer-engine-ui"
-version = "1.1.0"
-dependencies = [
- "koga-viewer-engine-core",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "koga-viewer-engine-viewer"
-version = "1.1.0"
-dependencies = [
- "image",
- "koga-viewer-codecs",
- "koga-viewer-engine-core",
- "koga-viewer-engine-ui",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "koga-viewer-system-dialog"
-version = "1.1.0"
-dependencies = [
- "arboard",
- "futures-lite",
- "rfd",
- "zbus",
-]
-
-[[package]]
-name = "koga-viewer-ui-iced"
-version = "1.1.0"
-dependencies = [
- "iced",
- "koga-viewer-automation",
- "koga-viewer-codecs",
- "koga-viewer-engine",
- "koga-viewer-system-dialog",
- "koga-viewer-ui-iced-kit",
- "koga-viewer-ui-kit",
- "serde_json",
-]
-
-[[package]]
-name = "koga-viewer-ui-iced-kit"
-version = "1.1.0"
-dependencies = [
- "iced",
- "koga-viewer-codecs",
- "koga-viewer-engine-ui",
- "koga-viewer-ui-kit",
- "serde_json",
-]
-
-[[package]]
-name = "koga-viewer-ui-kit"
-version = "1.1.0"
-dependencies = [
- "koga-viewer-engine-core",
- "koga-viewer-engine-ui",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "kurbo"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2825,6 +2706,125 @@ dependencies = [
  "fixedbitset",
  "hashbrown 0.15.5",
  "indexmap",
+]
+
+[[package]]
+name = "photon-image-viewer"
+version = "1.1.0"
+dependencies = [
+ "clap",
+ "photon-image-viewer-ui-iced",
+]
+
+[[package]]
+name = "photon-image-viewer-automation"
+version = "1.1.0"
+dependencies = [
+ "photon-image-viewer-engine",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "photon-image-viewer-codecs"
+version = "1.1.0"
+dependencies = [
+ "hayro-jpeg2000",
+ "image",
+ "ort",
+ "photon-image-viewer-engine-core",
+ "png",
+ "tiff",
+ "ureq",
+]
+
+[[package]]
+name = "photon-image-viewer-engine"
+version = "1.1.0"
+dependencies = [
+ "image",
+ "photon-image-viewer-codecs",
+ "photon-image-viewer-engine-core",
+ "photon-image-viewer-engine-ui",
+ "photon-image-viewer-engine-viewer",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "photon-image-viewer-engine-core"
+version = "1.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "photon-image-viewer-engine-ui"
+version = "1.1.0"
+dependencies = [
+ "photon-image-viewer-engine-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "photon-image-viewer-engine-viewer"
+version = "1.1.0"
+dependencies = [
+ "image",
+ "photon-image-viewer-codecs",
+ "photon-image-viewer-engine-core",
+ "photon-image-viewer-engine-ui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "photon-image-viewer-system-dialog"
+version = "1.1.0"
+dependencies = [
+ "arboard",
+ "futures-lite",
+ "rfd",
+ "zbus",
+]
+
+[[package]]
+name = "photon-image-viewer-ui-iced"
+version = "1.1.0"
+dependencies = [
+ "iced",
+ "photon-image-viewer-automation",
+ "photon-image-viewer-codecs",
+ "photon-image-viewer-engine",
+ "photon-image-viewer-system-dialog",
+ "photon-image-viewer-ui-iced-kit",
+ "photon-image-viewer-ui-kit",
+ "serde_json",
+]
+
+[[package]]
+name = "photon-image-viewer-ui-iced-kit"
+version = "1.1.0"
+dependencies = [
+ "iced",
+ "photon-image-viewer-codecs",
+ "photon-image-viewer-engine-ui",
+ "photon-image-viewer-ui-kit",
+ "serde_json",
+]
+
+[[package]]
+name = "photon-image-viewer-ui-kit"
+version = "1.1.0"
+dependencies = [
+ "photon-image-viewer-engine-core",
+ "photon-image-viewer-engine-ui",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

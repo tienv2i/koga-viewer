@@ -2,7 +2,7 @@
 
 use image::imageops::{FilterType, crop_imm, flip_horizontal, flip_vertical, overlay, resize};
 use image::{Rgba, RgbaImage};
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 use crate::encode::{encode_rgba_image, rotate_rgba_quadrant};
 

@@ -135,8 +135,8 @@ const CORE_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("ui.settings.restart_label", "Activation", "Áp dụng thay đổi"),
     (
         "ui.settings.restart_note",
-        "Restart Koga Viewer to apply renderer changes.",
-        "Khởi động lại Koga Viewer để áp dụng thay đổi bộ kết xuất.",
+        "Restart Photon Image Viewer to apply renderer changes.",
+        "Khởi động lại Photon Image Viewer để áp dụng thay đổi bộ kết xuất.",
     ),
     ("ui.settings.theme", "Theme", "Giao diện"),
     ("ui.settings.startup_fit", "Startup Window", "Cửa sổ khi mở"),
@@ -165,8 +165,8 @@ const CORE_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("ui.settings.saved", "Settings saved.", "Đã lưu cài đặt."),
     (
         "ui.settings.saved_restart",
-        "Settings saved. Restart Koga Viewer to apply changes.",
-        "Đã lưu cài đặt. Khởi động lại Koga Viewer để áp dụng thay đổi.",
+        "Settings saved. Restart Photon Image Viewer to apply changes.",
+        "Đã lưu cài đặt. Khởi động lại Photon Image Viewer để áp dụng thay đổi.",
     ),
 ];
 

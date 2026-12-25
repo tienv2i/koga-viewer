@@ -1,7 +1,7 @@
 //! Native Rust ONNX Runtime (`ort`) background-removal inference and model manager (`L1`, zero GUI, `unsafe_code = "forbid"`).
 //!
-//! Downloads official `rembg` ONNX weights into `~/.config/koga-viewer/models/` (respecting `$XDG_CONFIG_HOME`
-//! and `$KOGA_VIEWER_MODELS_DIR`) and caches the active [`ort::session::Session`] in memory for fast repeated runs.
+//! Downloads official `rembg` ONNX weights into `~/.config/photon-image-viewer/models/` (respecting `$XDG_CONFIG_HOME`
+//! and `$PHOTON_IMAGE_VIEWER_MODELS_DIR`) and caches the active [`ort::session::Session`] in memory for fast repeated runs.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use image::imageops::{FilterType, resize};
 use image::{GrayImage, RgbaImage};
-use koga_viewer_engine_core::{EngineError, Result};
+use photon_image_viewer_engine_core::{EngineError, Result};
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -106,9 +106,9 @@ pub const fn model_spec(model: RembgModel) -> OnnxModelSpec {
     }
 }
 
-/// Resolves the user model cache directory (`~/.config/koga-viewer/models`).
+/// Resolves the user model cache directory (`~/.config/photon-image-viewer/models`).
 pub fn onnx_models_dir() -> PathBuf {
-    if let Ok(custom) = std::env::var("KOGA_VIEWER_MODELS_DIR")
+    if let Ok(custom) = std::env::var("PHOTON_IMAGE_VIEWER_MODELS_DIR")
         && !custom.trim().is_empty()
     {
         return PathBuf::from(custom.trim());
@@ -116,19 +116,19 @@ pub fn onnx_models_dir() -> PathBuf {
     if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME")
         && !xdg.trim().is_empty()
     {
-        return PathBuf::from(xdg.trim()).join("koga-viewer/models");
+        return PathBuf::from(xdg.trim()).join("photon-image-viewer/models");
     }
     if let Ok(home) = std::env::var("HOME")
         && !home.trim().is_empty()
     {
-        return PathBuf::from(home.trim()).join(".config/koga-viewer/models");
+        return PathBuf::from(home.trim()).join(".config/photon-image-viewer/models");
     }
     if let Ok(appdata) = std::env::var("APPDATA")
         && !appdata.trim().is_empty()
     {
-        return PathBuf::from(appdata.trim()).join("koga-viewer/models");
+        return PathBuf::from(appdata.trim()).join("photon-image-viewer/models");
     }
-    PathBuf::from(".config/koga-viewer/models")
+    PathBuf::from(".config/photon-image-viewer/models")
 }
 
 /// Human-readable display path for [`onnx_models_dir`] (with `$HOME` abbreviated to `~`).
@@ -293,7 +293,7 @@ pub fn run_onnx_mask(width: u32, height: u32, rgba: &[u8], model: RembgModel) ->
         session_cache().lock().map_err(|_| EngineError::Failed("ONNX session cache lock poisoned".to_string()))?;
     if guard.env.is_none() {
         let env = ort::init()
-            .with_name("koga-viewer")
+            .with_name("photon-image-viewer")
             .build()
             .map_err(|e| EngineError::Failed(format!("failed initializing ONNX Runtime environment: {e}")))?;
         guard.env = Some(env);

@@ -1,6 +1,6 @@
-//! Shared `iced` component kit backed 100% by `koga-viewer-ui-kit` tokens, button styles, and dialog specs.
+//! Shared `iced` component kit backed 100% by `photon-image-viewer-ui-kit` tokens, button styles, and dialog specs.
 //!
-//! Domain-agnostic `iced` component kit for `Koga Viewer`.
+//! Domain-agnostic `iced` component kit for `Photon Image Viewer`.
 
 use iced::advanced::layout::{self, Limits, Node};
 use iced::advanced::renderer::{Quad, Renderer as CoreRenderer};
@@ -12,8 +12,8 @@ use iced::widget::{
     stack, text, text_input, toggler, tooltip,
 };
 use iced::{Alignment, Border, Color, Element, Length, Padding, Point, Rectangle, Shadow, Size, Theme, mouse};
-use koga_viewer_engine_ui::{ButtonVariant, DIALOG_TAB_FIELD_KEY, DialogFieldKind, IconId};
-use koga_viewer_ui_kit::{
+use photon_image_viewer_engine_ui::{ButtonVariant, DIALOG_TAB_FIELD_KEY, DialogFieldKind, IconId};
+use photon_image_viewer_ui_kit::{
     ButtonModel, ButtonSize, ContextMenuEntry, ContextMenuMetrics, DialogFieldModel, DialogMetrics, DialogTabModel,
     DialogViewModel, ToggleSwitchMetrics, segment_edge,
 };
@@ -215,7 +215,7 @@ pub fn dialog_field_row<'a>(
             if field.disabled {
                 return text(selected.map_or_else(String::new, |option| option.label)).into();
             }
-            let control = pick_list(options, selected, move |choice: koga_viewer_engine_ui::DialogChoice| {
+            let control = pick_list(options, selected, move |choice: photon_image_viewer_engine_ui::DialogChoice| {
                 KitEvent::DialogFieldChanged { window_id, dialog_id, field: fld.clone(), value: json!(choice.value) }
             })
             .width(Length::Fill)
@@ -771,7 +771,7 @@ pub fn context_menu_overlay<'a, Message: 'a>(
     let m = ContextMenuMetrics::default();
     let label_size = tokens.raw.font_size_md;
     let shortcut_size = (label_size - 1.5).max(11.0);
-    let menu_w = koga_viewer_ui_kit::compute_context_entries_width(entries, label_size, window_size.width);
+    let menu_w = photon_image_viewer_ui_kit::compute_context_entries_width(entries, label_size, window_size.width);
     let est_h = entries.iter().fold(m.pad_y * 2.0, |acc, e| match e {
         ContextMenuEntry::Item { .. } => acc + m.item_height,
         ContextMenuEntry::Separator => acc + 7.0,
@@ -1104,7 +1104,7 @@ fn dialog_model_card<'a>(
 
 fn dialog_tools<'a>(
     tokens: ThemeTokens,
-    options: &[koga_viewer_engine_ui::DialogChoice],
+    options: &[photon_image_viewer_engine_ui::DialogChoice],
     tools: &[(&str, IconId)],
     selected: &str,
     [window_id, dialog_id]: [u64; 2],

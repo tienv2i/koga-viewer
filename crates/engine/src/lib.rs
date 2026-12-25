@@ -1,25 +1,25 @@
-//! Unified engine facade (`L3`) assembling modular command tables and slots for Koga Viewer.
+//! Unified engine facade (`L3`) assembling modular command tables and slots for Photon Image Viewer.
 //!
 //! Frontends (RPC, automation, and the `iced` + `wgpu` GUI shell) construct [`Session::viewer`]
 //! and interact solely through [`CommandInvocation`]s and snapshots.
 
 use std::collections::BTreeMap;
 
-pub use koga_viewer_codecs::downsample_2x_region;
-pub use koga_viewer_codecs::{decode_png_rgba8, save_rgba8_png};
-pub use koga_viewer_engine_core::registry::{CommandInfo, CommandRegistry, CommandSpec, Install, SlotInit, Table};
-pub use koga_viewer_engine_core::{
+pub use photon_image_viewer_codecs::downsample_2x_region;
+pub use photon_image_viewer_codecs::{decode_png_rgba8, save_rgba8_png};
+pub use photon_image_viewer_engine_core::registry::{CommandInfo, CommandRegistry, CommandSpec, Install, SlotInit, Table};
+pub use photon_image_viewer_engine_core::{
     CommandInvocation, CommandOutput, CommandSource, DebugLogEntry, EngineError, EngineEvent, HistoryEntryInfo,
     JournalEntry, Result, Session as CoreSession,
 };
-pub use koga_viewer_engine_ui::{
+pub use photon_image_viewer_engine_ui::{
     AppSettings, ButtonVariant, ControlSpec, ControlStatus, DIALOG_TAB_FIELD_KEY, DebugScreenshotReport,
     DebugScreenshotRequest, DesignTokens, DialogButton, DialogButtonSlot, DialogFieldKind, DialogFieldSpec,
     DialogState, DialogTabSpec, I18nCatalog, IconId, Locale, LogicalWindow, Notice, PreviewFilter, Rgba8, SettingsSlot,
     StartupWindowFit, UiAppearance, UiFontFamily, UiFontSize, UiIconSize, UiScalePreference, UiState, UiThemeMode,
     attach_storage,
 };
-pub use koga_viewer_engine_viewer::{
+pub use photon_image_viewer_engine_viewer::{
     Anchor9, BUILD_VERSION, BgEngineKind, BgEngineMode, BgOutputKind, BgOutputMode, BgPreviewKind, BgPreviewMode,
     BgRemoveParams, BgRemoveState, CropSpec, DecodeBudget, DenoiseMethod, DenoiseMethodKind, DenoiseParams,
     DenoiseState, EDGE_NAV_ZONE_WIDTH, EditAnchor9, EditCropRect, EditFitMode, EditResampleFilter, ExtraToolKind,
@@ -40,7 +40,7 @@ pub use koga_viewer_engine_viewer::{
     remove_watermarks_and_encode, remove_watermarks_rgba, resolve_startup_path, rotated_dimensions,
 };
 
-use koga_viewer_engine_core::registry::{always_enabled, parse_params};
+use photon_image_viewer_engine_core::registry::{always_enabled, parse_params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -50,11 +50,11 @@ pub struct AppConfig {
     pub values: BTreeMap<String, Value>,
 }
 
-/// Assembles all modules required by the `koga-viewer` profile into an [`Install`].
+/// Assembles all modules required by the `photon-image-viewer` profile into an [`Install`].
 pub fn viewer_install() -> Install {
     let mut install = Install::new();
-    koga_viewer_engine_ui::register(&mut install);
-    koga_viewer_engine_viewer::register(&mut install);
+    photon_image_viewer_engine_ui::register(&mut install);
+    photon_image_viewer_engine_viewer::register(&mut install);
     install.add_undoable_slot::<AppConfig>();
     install.add_table(config_table());
     install
@@ -122,7 +122,7 @@ fn config_table() -> Table {
 pub struct Session(CoreSession);
 
 impl Session {
-    /// Builds an in-memory session configured for `Koga Viewer` (no disk side effects).
+    /// Builds an in-memory session configured for `Photon Image Viewer` (no disk side effects).
     pub fn viewer() -> Self {
         Self(CoreSession::from_install(viewer_install()))
     }

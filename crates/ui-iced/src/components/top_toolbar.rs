@@ -1,9 +1,9 @@
 use iced::widget::image::Handle;
 use iced::{Element, window};
-use koga_viewer_engine::IconId;
-use koga_viewer_ui_iced_kit::kit::toolbar_icon_button;
-use koga_viewer_ui_iced_kit::theme::ThemeTokens;
-use koga_viewer_ui_iced_kit::{WindowChromeConfig, unified_header_bar};
+use photon_image_viewer_engine::IconId;
+use photon_image_viewer_ui_iced_kit::kit::toolbar_icon_button;
+use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
+use photon_image_viewer_ui_iced_kit::{WindowChromeConfig, unified_header_bar};
 
 use crate::snapshot::{UiMessage, UiSnapshot};
 

@@ -1,6 +1,6 @@
-# AGENTS.md — `koga-viewer` AI Coder Rules
+# AGENTS.md — `photon-image-viewer` AI Coder Rules
 
-> Authoritative, high-density ruleset for AI coding agents working on **Koga Viewer** (`koga-viewer`). Follow every rule without exception.
+> Authoritative, high-density ruleset for AI coding agents working on **Photon Image Viewer** (`photon-image-viewer`). Follow every rule without exception.
 
 ---
 
@@ -8,7 +8,7 @@
 
 | App | Backend | Constraints |
 | :--- | :--- | :--- |
-| `koga-viewer` (`apps/koga-viewer`) | **`iced + wgpu`** | `0%` `egui`/`eframe`/`glow` |
+| `photon-image-viewer` (`apps/photon-image-viewer`) | **`iced + wgpu`** | `0%` `egui`/`eframe`/`glow` |
 | `xtask` | Headless (`0%` GUI) | `layers`, `ci`, `benchmark`, `install`, `install-dev`, `uninstall` |
 
 - **Font**: Embed bundled UI fonts (`assets/fonts/NotoSans-Regular.ttf`, `AdwaitaSans-Regular.ttf`, `NotoSerif-Regular.ttf`) for `0 ms` OS `fontdb` scan at startup.
@@ -27,7 +27,7 @@
 | `L4` | `automation`, `ui-kit` | `automation`: `HeadlessRunner`, JSON-lines RPC, `LiveControlServer`, `RpcClient` (`0%` GUI). `ui-kit`: pure UI view-models/metrics/icons/desktop scale/shortcuts/menus (`0%` GUI). |
 | `L5` | `ui-iced-kit`, `system-dialog` | `ui-iced-kit`: shared domain-agnostic `iced` widgets, `ThemeTokens`, `titlebar`, `ImageStage`, `pill`, `kit`, `overlay_tooltip`. `system-dialog`: `rfd` async OS/Portal dialogs + clipboard (`0%` GUI toolkit). |
 | `L6` | `ui-iced` | Thin viewer UI shell (`UiSnapshot -> CommandInvocation`). |
-| Exempt | `apps/koga-viewer`, `xtask` | `xtask`: `0%` GUI. |
+| Exempt | `apps/photon-image-viewer`, `xtask` | `xtask`: `0%` GUI. |
 
 **Hard rules**:
 1. Strict downward deps only (`to < from`).

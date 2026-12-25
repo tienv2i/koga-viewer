@@ -3,13 +3,13 @@
 
 use iced::Point;
 use iced::widget::image::Handle;
-use koga_viewer_engine::{
+use photon_image_viewer_engine::{
     CommandInvocation, EditAnchor9, EditCropRect, ExtraToolKind, GeminiDetectionReport, GeminiWatermarkParams,
     GeminiWatermarkState, QuickEditPipeline, QuickEditState, QuickEditTab, ViewerState, apply_quick_edit_rgba,
     remove_gemini_watermark_for_preview, remove_gemini_watermark_with_report,
 };
-use koga_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
-use koga_viewer_ui_kit::{
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
+use photon_image_viewer_ui_kit::{
     CropDragHandle, SizeFormState, apply_crop_drag, format_hex_rgb, hit_test_crop_handle, parse_hex_rgba,
 };
 use serde_json::json;
@@ -316,16 +316,16 @@ impl QuickEditController {
 
         let mut pipe: QuickEditPipeline = edit.to_pipeline();
         if !edit.pad_fill_transparent {
-            pipe.pad_fill = koga_viewer_engine::PadFill::Solid(self.pad_draft_color);
+            pipe.pad_fill = photon_image_viewer_engine::PadFill::Solid(self.pad_draft_color);
         }
         if show_uncropped {
             pipe.crop = None;
             pipe.resize_width = None;
             pipe.resize_height = None;
-            pipe.fit_mode = koga_viewer_engine::ResizeFitMode::Scale;
-            pipe.pad_margins = koga_viewer_engine::PadMargins::default();
+            pipe.fit_mode = photon_image_viewer_engine::ResizeFitMode::Scale;
+            pipe.pad_margins = photon_image_viewer_engine::PadMargins::default();
         } else {
-            let (ov_rot_w, ov_rot_h) = koga_viewer_engine::rotated_dimensions(ov_w, ov_h, pipe.quarter_turns);
+            let (ov_rot_w, ov_rot_h) = photon_image_viewer_engine::rotated_dimensions(ov_w, ov_h, pipe.quarter_turns);
             let (full_rot_w, full_rot_h) = edit.rotated_dimensions(img.width, img.height);
             let rsx = f64::from(ov_rot_w) / f64::from(full_rot_w.max(1));
             let rsy = f64::from(ov_rot_h) / f64::from(full_rot_h.max(1));
@@ -348,7 +348,7 @@ impl QuickEditController {
             pipe.pad_margins.right = ((f64::from(pipe.pad_margins.right) * preview_scale).round() as u32).min(512);
             pipe.pad_margins.bottom = ((f64::from(pipe.pad_margins.bottom) * preview_scale).round() as u32).min(512);
             pipe.pad_margins.left = ((f64::from(pipe.pad_margins.left) * preview_scale).round() as u32).min(512);
-            pipe.filter = koga_viewer_engine::ResampleFilter::Triangle;
+            pipe.filter = photon_image_viewer_engine::ResampleFilter::Triangle;
         }
 
         if let Ok((pw, ph, rgba)) = apply_quick_edit_rgba(ov_w, ov_h, img.rgba8.as_ref().clone(), &pipe) {
@@ -801,7 +801,7 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
 
-    use koga_viewer_engine::{CropSpec, LoadedImage};
+    use photon_image_viewer_engine::{CropSpec, LoadedImage};
 
     use super::*;
 

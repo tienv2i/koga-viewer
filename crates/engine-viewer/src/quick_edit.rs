@@ -3,13 +3,13 @@
 use std::fs;
 use std::path::PathBuf;
 
-use koga_viewer_codecs::{
+use photon_image_viewer_codecs::{
     Anchor9, EditCropRect, PadFill, PadMargins, QuickEditPipeline, ResampleFilter, ResizeFitMode,
     apply_quick_edit_and_encode, clamp_crop_rect, compute_output_dimensions, rotated_dimensions,
 };
-use koga_viewer_engine_core::registry::{CommandSpec, Table, parse_params};
-use koga_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
-use koga_viewer_engine_ui::UiState;
+use photon_image_viewer_engine_core::registry::{CommandSpec, Table, parse_params};
+use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+use photon_image_viewer_engine_ui::UiState;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -741,14 +741,14 @@ const fn default_quality() -> u8 {
 mod tests {
     use std::sync::Arc;
 
-    use koga_viewer_engine_core::registry::Install;
+    use photon_image_viewer_engine_core::registry::Install;
 
     use super::*;
     use crate::state::LoadedImage;
 
     fn test_session() -> Session {
         let mut install = Install::new();
-        koga_viewer_engine_ui::register(&mut install);
+        photon_image_viewer_engine_ui::register(&mut install);
         crate::register(&mut install);
         let mut session = Session::from_install(install);
         if let Ok(v) = session.slot_mut::<ViewerState>() {
@@ -818,7 +818,7 @@ mod tests {
 
     #[test]
     fn save_after_crop_and_resize_reloads_new_image_and_resets_edit_state() -> Result<()> {
-        let dir = std::env::temp_dir().join(format!("koga-viewer-quick-edit-reload-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("photon-image-viewer-quick-edit-reload-{}", std::process::id()));
         fs::create_dir_all(&dir).map_err(|e| EngineError::Failed(e.to_string()))?;
         let crop_out = dir.join("cropped.png");
         let resize_out = dir.join("resized.png");
