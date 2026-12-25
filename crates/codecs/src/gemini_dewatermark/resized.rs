@@ -183,8 +183,10 @@ pub(super) fn detect_gemini_roi(width: u32, height: u32, rgba: &[u8], corner: Ge
         for x in 0..cw {
             let gx = cx0 + x;
             let idx = (gy * width as usize + gx) * 4;
+            let a = f32::from(rgba[idx + 3]) / 255.0;
             gray[y * cw + x] =
-                0.2126 * f32::from(rgba[idx]) + 0.7152 * f32::from(rgba[idx + 1]) + 0.0722 * f32::from(rgba[idx + 2]);
+                (0.2126 * f32::from(rgba[idx]) + 0.7152 * f32::from(rgba[idx + 1]) + 0.0722 * f32::from(rgba[idx + 2]))
+                    * a;
         }
     }
     let (mut igx, mut igy) = sobel_xy(&gray, cw, ch);

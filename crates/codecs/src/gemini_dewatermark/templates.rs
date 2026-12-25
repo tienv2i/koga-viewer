@@ -10,9 +10,56 @@ const BG_96_ALPHA: &[u8; 96 * 96] = include_bytes!("../../assets/gemini/bg_96.al
 
 const ALPHA_THRESHOLD: f32 = 0.002;
 const MAX_ALPHA: f32 = 0.99;
+const TRANSPARENT_CLEAR_ALPHA: f32 = 0.025;
 const DETECT_SCORE_THRESHOLD: f32 = 25.0;
 const DETECT_GNCC_THRESHOLD: f32 = 0.25;
 const DETECT_EDGE_DROP_THRESHOLD: f32 = 0.15;
+
+fn roi_has_transparent_bg_watermark(rgba: &[u8], width: u32, rect: EditCropRect, alpha_u8: &[u8]) -> bool {
+    let dim = rect.width as usize;
+    let total = dim * dim;
+    let expected_len = (width as usize).saturating_mul(rect.y as usize + dim).saturating_mul(4);
+    if dim == 0 || rgba.len() < expected_len || alpha_u8.len() < total {
+        return false;
+    }
+    let mut zero_alpha = 0usize;
+    let mut semi_in_tpl = 0usize;
+    for ry in 0..dim {
+        let y = rect.y as usize + ry;
+        for rx in 0..dim {
+            let x = rect.x as usize + rx;
+            let a = rgba[(y * width as usize + x) * 4 + 3];
+            let ta = alpha_u8[ry * dim + rx];
+            if a == 0 {
+                zero_alpha += 1;
+            } else if a < 250 && ta > 16 {
+                semi_in_tpl += 1;
+            }
+        }
+    }
+    zero_alpha >= (total / 100).max(8) && semi_in_tpl >= 16
+}
+
+fn reverse_blend_rgba_pixel(px: [u8; 4], alpha_w: f32, logo_value: f32) -> [u8; 4] {
+    if alpha_w < ALPHA_THRESHOLD {
+        return px;
+    }
+    let a_w = alpha_w.min(MAX_ALPHA);
+    let a_out = f32::from(px[3]) / 255.0;
+    if a_out == 0.0 {
+        return [0, 0, 0, 0];
+    }
+    let denom = 1.0 - a_w;
+    let a_orig = ((a_out - a_w) / denom).clamp(0.0, 1.0);
+    if a_orig <= TRANSPARENT_CLEAR_ALPHA {
+        return [0, 0, 0, 0];
+    }
+    let restore = |c: u8| -> u8 {
+        let premul = (f32::from(c) * a_out - a_w * logo_value) / (denom * a_orig);
+        premul.clamp(0.0, 255.0).round() as u8
+    };
+    [restore(px[0]), restore(px[1]), restore(px[2]), (a_orig * 255.0).round().clamp(0.0, 255.0) as u8]
+}
 
 fn alpha_bytes_for(preset: GeminiSizePreset) -> &'static [u8] {
     match preset {
@@ -120,6 +167,7 @@ fn apply_template_passes(
     let logo_val = f32::from(params.logo_value.clamp(128, 255));
     let strength = f32::from(params.strength.min(100)) / 100.0;
     let passes = params.passes.clamp(1, 3);
+    let transparent_bg = roi_has_transparent_bg_watermark(rgba, width, rect, alpha_u8);
 
     for _ in 0..passes {
         for (i, &opacity) in alpha_u8.iter().enumerate() {
@@ -130,10 +178,31 @@ fn apply_template_passes(
             let x = rect.x + (i as u32 % dim);
             let y = rect.y + (i as u32 / dim);
             let idx = (y as usize * width as usize + x as usize) * 4;
-            for channel in &mut rgba[idx..idx + 3] {
-                let restored = reverse_blend_pixel(*channel, a, logo_val);
-                let old = f32::from(*channel);
-                *channel = (old + (f32::from(restored) - old) * strength).round() as u8;
+            if transparent_bg {
+                let old_px = [rgba[idx], rgba[idx + 1], rgba[idx + 2], rgba[idx + 3]];
+                if old_px[3] == 0 {
+                    continue;
+                }
+                let restored = reverse_blend_rgba_pixel(old_px, a, logo_val);
+                if restored[3] == 0 {
+                    let next_a = (f32::from(old_px[3]) * (1.0 - strength)).round().clamp(0.0, 255.0) as u8;
+                    rgba[idx + 3] = next_a;
+                    if next_a == 0 {
+                        rgba[idx..idx + 3].fill(0);
+                    }
+                } else {
+                    for c in 0..4 {
+                        let old = f32::from(old_px[c]);
+                        rgba[idx + c] =
+                            (old + (f32::from(restored[c]) - old) * strength).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            } else {
+                for channel in &mut rgba[idx..idx + 3] {
+                    let restored = reverse_blend_pixel(*channel, a, logo_val);
+                    let old = f32::from(*channel);
+                    *channel = (old + (f32::from(restored) - old) * strength).round() as u8;
+                }
             }
         }
     }
@@ -213,6 +282,7 @@ fn evaluate_candidate(
     let alpha_u8 = alpha_bytes_for(preset);
     let eff_scale = effective_alpha_scale(preset, params);
     let logo_val = f32::from(params.logo_value.clamp(128, 255));
+    let transparent_bg = roi_has_transparent_bg_watermark(rgba, width, rect, alpha_u8);
     let mut gray = Vec::with_capacity(count);
     let mut rec_gray = Vec::with_capacity(count);
     let mut alpha_f = Vec::with_capacity(count);
@@ -222,14 +292,23 @@ fn evaluate_candidate(
         for rx in 0..dim {
             let x = (rect.x as usize) + rx;
             let idx = (y * (width as usize) + x) * 4;
-            let (r, g, b) = (rgba[idx], rgba[idx + 1], rgba[idx + 2]);
+            let px = [rgba[idx], rgba[idx + 1], rgba[idx + 2], rgba[idx + 3]];
             let a = (f32::from(alpha_u8[ry * dim + rx]) / 255.0 * eff_scale).clamp(0.0, MAX_ALPHA);
-            gray.push(0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b));
             alpha_f.push(a);
-            let rr = reverse_blend_pixel(r, a, logo_val);
-            let gg = reverse_blend_pixel(g, a, logo_val);
-            let bb = reverse_blend_pixel(b, a, logo_val);
-            rec_gray.push(0.299 * f32::from(rr) + 0.587 * f32::from(gg) + 0.114 * f32::from(bb));
+            if transparent_bg {
+                let a_in = f32::from(px[3]) / 255.0;
+                gray.push((0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2])) * a_in);
+                let rec = reverse_blend_rgba_pixel(px, a, logo_val);
+                let a_rec = f32::from(rec[3]) / 255.0;
+                rec_gray
+                    .push((0.299 * f32::from(rec[0]) + 0.587 * f32::from(rec[1]) + 0.114 * f32::from(rec[2])) * a_rec);
+            } else {
+                gray.push(0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2]));
+                let rr = reverse_blend_pixel(px[0], a, logo_val);
+                let gg = reverse_blend_pixel(px[1], a, logo_val);
+                let bb = reverse_blend_pixel(px[2], a, logo_val);
+                rec_gray.push(0.299 * f32::from(rr) + 0.587 * f32::from(gg) + 0.114 * f32::from(bb));
+            }
         }
     }
 
@@ -361,6 +440,62 @@ mod tests {
     fn clean_image_is_unchanged() -> koga_viewer_engine_core::Result<()> {
         let pixels = [100, 110, 120, 255].repeat(200 * 200);
         assert_eq!(remove_gemini_watermark_rgba(200, 200, pixels.clone(), &Default::default())?, pixels);
+        Ok(())
+    }
+
+    #[test]
+    fn removes_porter_duff_sparkle_on_transparent_background_with_opaque_edge() -> koga_viewer_engine_core::Result<()> {
+        let (w, h) = (256u32, 256u32);
+        // Transparent background carrying arbitrary non-zero hidden RGB (like real Gemini PNGs).
+        let mut original = [125u8, 122, 120, 0].repeat((w * h) as usize);
+        // Put an opaque dark shape + semi-transparent edge overlapping the left tip of the Large sparkle.
+        let rect = compute_corner_roi(w, h, GeminiCorner::BottomRight, 96, 64, 64, (0, 0));
+        for y in 0..h {
+            for x in 0..rect.x + 8 {
+                let idx = ((y * w + x) * 4) as usize;
+                let a = if x < rect.x + 6 { 255 } else { 128 };
+                original[idx..idx + 4].copy_from_slice(&[20, 24, 30, a]);
+            }
+        }
+        // Forward Porter-Duff source-over composite of the white 96x96 Gemini sparkle.
+        let mut stamped = original.clone();
+        for (i, &alpha) in BG_96_ALPHA.iter().enumerate() {
+            let aw = f32::from(alpha) / 255.0;
+            if aw <= 0.0 {
+                continue;
+            }
+            let x = rect.x + (i as u32 % 96);
+            let y = rect.y + (i as u32 / 96);
+            let idx = ((y * w + x) * 4) as usize;
+            let ab = f32::from(stamped[idx + 3]) / 255.0;
+            let ao = aw + ab * (1.0 - aw);
+            if ao > 0.0 {
+                for c in 0..3 {
+                    let premul = aw * 255.0 + (1.0 - aw) * ab * f32::from(stamped[idx + c]);
+                    stamped[idx + c] = (premul / ao).round().clamp(0.0, 255.0) as u8;
+                }
+            }
+            stamped[idx + 3] = (ao * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+
+        let (cleaned, report) = remove_gemini_watermark_with_report(w, h, stamped, &GeminiWatermarkParams::default())?;
+        assert!(report.detected && report.applied, "expected transparent sparkle to be detected: {report:?}");
+        assert_eq!(report.resolved_size, GeminiSizePreset::Large);
+
+        // Transparent pixels inside the sparkle must return to alpha == 0.
+        for ry in 0..96u32 {
+            for rx in 12..96u32 {
+                let idx = (((rect.y + ry) * w + (rect.x + rx)) * 4) as usize;
+                assert_eq!(cleaned[idx + 3], 0, "leftover alpha at ({rx},{ry})");
+            }
+        }
+        // Opaque overlapping pixels must recover original dark color and keep alpha == 255.
+        let ov_idx = (((rect.y + 48) * w + (rect.x + 3)) * 4) as usize;
+        assert_eq!(cleaned[ov_idx + 3], 255);
+        assert!(cleaned[ov_idx].abs_diff(20) <= 3);
+        // Semi-transparent anti-aliased edge pixel must recover alpha ≈ 128.
+        let edge_idx = (((rect.y + 48) * w + (rect.x + 6)) * 4) as usize;
+        assert!(cleaned[edge_idx + 3].abs_diff(128) <= 4, "edge alpha={}", cleaned[edge_idx + 3]);
         Ok(())
     }
 }

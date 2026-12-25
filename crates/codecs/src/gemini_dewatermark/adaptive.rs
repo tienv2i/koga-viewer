@@ -35,7 +35,14 @@ pub(super) fn apply_reverse_alpha(
     let oy = (roi.y - by0) as usize;
     let signed = build_padded_signed_distance(sz, ox, oy, pw, ph);
 
+    let transparent_bg = has_transparent_roi(width, rgba, roi);
     for _ in 0..passes {
+        if transparent_bg {
+            apply_transparent_reverse_alpha(
+                width, height, rgba, roi, &signed, ox, oy, bx0, by0, pw, ph, alpha_mul, logo_val, strength,
+            );
+            continue;
+        }
         let mut patch_rgb = vec![[0.0f32; 3]; sz * sz];
         for y in 0..sz {
             let gy = roi.y as usize + y;
@@ -67,6 +74,87 @@ pub(super) fn apply_reverse_alpha(
                     let blended = original[i][c] * (1.0 - strength) + padded[i][c] * strength;
                     rgba[idx + c] = blended.round().clamp(0.0, 255.0) as u8;
                 }
+            }
+        }
+    }
+}
+
+fn has_transparent_roi(width: u32, rgba: &[u8], roi: EditCropRect) -> bool {
+    let mut zero = 0usize;
+    let mut semi = 0usize;
+    let total = (roi.width as usize).saturating_mul(roi.height as usize);
+    for y in roi.y..roi.y + roi.height {
+        for x in roi.x..roi.x + roi.width {
+            let a = rgba[(y as usize * width as usize + x as usize) * 4 + 3];
+            if a == 0 {
+                zero += 1;
+            } else if a < 250 {
+                semi += 1;
+            }
+        }
+    }
+    zero >= (total / 100).max(8) && semi >= 16
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_transparent_reverse_alpha(
+    width: u32,
+    height: u32,
+    rgba: &mut [u8],
+    roi: EditCropRect,
+    signed: &[f32],
+    ox: usize,
+    oy: usize,
+    bx0: u32,
+    by0: u32,
+    pw: usize,
+    ph: usize,
+    alpha_mul: f32,
+    logo_val: f32,
+    strength: f32,
+) {
+    let sz = roi.width.min(roi.height) as usize;
+    for ly in 0..ph {
+        let gy = by0 as usize + ly;
+        if gy >= height as usize {
+            continue;
+        }
+        for lx in 0..pw {
+            let gx = bx0 as usize + lx;
+            if gx >= width as usize {
+                continue;
+            }
+            let sd = signed[ly * pw + lx];
+            if sd <= -0.5 || lx + 2 < ox || ly + 2 < oy || lx >= ox + sz + 2 || ly >= oy + sz + 2 {
+                continue;
+            }
+            let a_w = ((sd + 0.5).clamp(0.0, 1.0) * 0.505 * alpha_mul).clamp(0.0, 0.99);
+            if a_w < 0.002 {
+                continue;
+            }
+            let idx = (gy * width as usize + gx) * 4;
+            let a_out = f32::from(rgba[idx + 3]) / 255.0;
+            if a_out == 0.0 {
+                continue;
+            }
+            let denom = (1.0 - a_w).max(1e-4);
+            let a_orig = ((a_out - a_w) / denom).clamp(0.0, 1.0);
+            if a_orig <= 0.025 {
+                let next_a = (f32::from(rgba[idx + 3]) * (1.0 - strength)).round().clamp(0.0, 255.0) as u8;
+                rgba[idx + 3] = next_a;
+                if next_a == 0 {
+                    rgba[idx..idx + 3].fill(0);
+                }
+            } else {
+                for c in 0..3 {
+                    let premul = (f32::from(rgba[idx + c]) * a_out - a_w * logo_val) / (denom * a_orig);
+                    let r_val = premul.clamp(0.0, 255.0);
+                    let old = f32::from(rgba[idx + c]);
+                    rgba[idx + c] = (old + (r_val - old) * strength).round().clamp(0.0, 255.0) as u8;
+                }
+                let old_a = f32::from(rgba[idx + 3]);
+                let new_a = a_orig * 255.0;
+                rgba[idx + 3] = (old_a + (new_a - old_a) * strength).round().clamp(0.0, 255.0) as u8;
             }
         }
     }
