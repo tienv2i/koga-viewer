@@ -127,6 +127,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
 
     let ai_tool_preview = if snap.viewer.extra_tools_open {
         match snap.viewer.extra_tool {
+            ExtraToolKind::Denoise => snap.denoise_preview_handle.as_ref(),
             ExtraToolKind::GeminiLogoRemover => snap.gemini_preview_handle.as_ref(),
             ExtraToolKind::AiBackgroundRemover => snap.bg_preview_handle.as_ref(),
             ExtraToolKind::AiWatermarkRemover => snap.wm_preview_handle.as_ref(),

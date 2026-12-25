@@ -11,6 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::bg_remove::{BgEngineKind, BgRemoveState};
+use crate::denoise::DenoiseState;
 use crate::gemini::{GeminiModeKind, GeminiWatermarkState};
 use crate::quick_edit::QuickEditState;
 use crate::state::{ExtraToolKind, LoadedImage, ViewerState};
@@ -25,6 +26,13 @@ pub fn sync_extra_tool_activation(s: &mut Session) {
     };
     let baked = |target: ExtraToolKind| open && tool == target && just_saved == Some(target);
 
+    if let Ok(dn) = s.slot_mut::<DenoiseState>() {
+        dn.enabled = open && tool == ExtraToolKind::Denoise;
+        if baked(ExtraToolKind::Denoise) {
+            dn.saved = true;
+            dn.preview_baked = true;
+        }
+    }
     if let Ok(bg) = s.slot_mut::<BgRemoveState>() {
         bg.enabled = open && tool == ExtraToolKind::AiBackgroundRemover;
         if baked(ExtraToolKind::AiBackgroundRemover) {
@@ -39,6 +47,9 @@ pub fn sync_extra_tool_activation(s: &mut Session) {
             wm.preview_baked = true;
         }
     }
+    if let Ok(dn) = s.slot_mut::<DenoiseState>() {
+        *dn = DenoiseState::default();
+    }
     if let Ok(gm) = s.slot_mut::<GeminiWatermarkState>() {
         gm.enabled = open && tool == ExtraToolKind::GeminiLogoRemover;
         if baked(ExtraToolKind::GeminiLogoRemover) {
@@ -52,6 +63,9 @@ pub fn sync_extra_tool_activation(s: &mut Session) {
 pub fn reset_extra_tool_states(s: &mut Session) {
     if let Ok(edit) = s.slot_mut::<QuickEditState>() {
         *edit = QuickEditState::default();
+    }
+    if let Ok(dn) = s.slot_mut::<DenoiseState>() {
+        *dn = DenoiseState::default();
     }
     if let Ok(gm) = s.slot_mut::<GeminiWatermarkState>() {
         *gm = GeminiWatermarkState::default();
@@ -78,6 +92,7 @@ pub fn has_unsaved_extra_tool_changes(s: &Session) -> bool {
     };
     match v.extra_tool {
         ExtraToolKind::QuickEdit => s.slot::<QuickEditState>().is_ok_and(|qe| qe.is_dirty(img.width, img.height)),
+        ExtraToolKind::Denoise => s.slot::<DenoiseState>().is_ok_and(DenoiseState::is_modified),
         ExtraToolKind::AiBackgroundRemover => s.slot::<BgRemoveState>().is_ok_and(|bg| {
             bg.enabled
                 && !bg.saved
@@ -266,6 +281,7 @@ pub(crate) fn cmd_resolve_unsaved(s: &mut Session, params: &Value) -> Result<Val
             let tool = s.slot::<ViewerState>()?.extra_tool;
             let save_cmd = match tool {
                 ExtraToolKind::QuickEdit => "viewer.edit.save",
+                ExtraToolKind::Denoise => "viewer.denoise.save",
                 ExtraToolKind::AiBackgroundRemover => "viewer.bg.save",
                 ExtraToolKind::AiWatermarkRemover => "viewer.watermark.save",
                 ExtraToolKind::GeminiLogoRemover => "viewer.gemini.save",

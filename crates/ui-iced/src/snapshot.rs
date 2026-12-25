@@ -7,10 +7,11 @@ use iced::futures::channel::mpsc;
 use iced::widget::image::Handle;
 use iced::{Point, Size, mouse, window};
 use koga_viewer_engine::{
-    AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ControlStatus, DebugLogEntry, EditAnchor9,
-    EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind, GeminiDetectionReport, GeminiModeKind,
-    GeminiSizeKind, GeminiWatermarkState, QuickEditState, QuickEditTab, RembgModelKind, Session, UiState, ViewerState,
-    WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind, WatermarkState,
+    AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ControlStatus, DebugLogEntry,
+    DenoiseMethodKind, DenoiseState, EditAnchor9, EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind,
+    GeminiDetectionReport, GeminiModeKind, GeminiSizeKind, GeminiWatermarkState, QuickEditState, QuickEditTab,
+    RembgModelKind, Session, UiState, ViewerState, WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind,
+    WatermarkState,
 };
 use koga_viewer_system_dialog::SystemDialogResult;
 use koga_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
@@ -41,6 +42,12 @@ pub struct UiSnapshot {
     pub pad_draft_color: [u8; 4],
     pub crop_hover_handle: Option<CropDragHandle>,
     pub edit_preview_handle: Option<(u32, u32, Handle)>,
+    pub denoise: DenoiseState,
+    pub denoise_preview_handle: Option<Handle>,
+    pub denoise_draft_luma: u8,
+    pub denoise_draft_chroma: u8,
+    pub denoise_draft_detail: u8,
+    pub denoise_draft_strength: u8,
     pub gemini: GeminiWatermarkState,
     pub gemini_preview_handle: Option<Handle>,
     pub gemini_report: Option<GeminiDetectionReport>,
@@ -108,6 +115,12 @@ impl Default for UiSnapshot {
             pad_draft_color: [255, 255, 255, 255],
             crop_hover_handle: None,
             edit_preview_handle: None,
+            denoise: DenoiseState::default(),
+            denoise_preview_handle: None,
+            denoise_draft_luma: 30,
+            denoise_draft_chroma: 55,
+            denoise_draft_detail: 20,
+            denoise_draft_strength: 100,
             gemini: GeminiWatermarkState::default(),
             gemini_preview_handle: None,
             gemini_report: None,
@@ -172,6 +185,7 @@ impl UiSnapshot {
         let ui = session.slot::<UiState>().cloned().unwrap_or_default();
         let viewer = session.slot::<ViewerState>().cloned().unwrap_or_default();
         let quick_edit = session.slot::<QuickEditState>().cloned().unwrap_or_default();
+        let denoise = session.slot::<DenoiseState>().cloned().unwrap_or_default();
         let gemini = session.slot::<GeminiWatermarkState>().cloned().unwrap_or_default();
         let bg_remove = session.slot::<BgRemoveState>().cloned().unwrap_or_default();
         let watermark = session.slot::<WatermarkState>().cloned().unwrap_or_default();
@@ -221,6 +235,12 @@ impl UiSnapshot {
             pad_draft_color: [255, 255, 255, 255],
             crop_hover_handle: None,
             edit_preview_handle: None,
+            denoise_draft_luma: denoise.luma,
+            denoise_draft_chroma: denoise.chroma,
+            denoise_draft_detail: denoise.detail,
+            denoise_draft_strength: denoise.strength,
+            denoise,
+            denoise_preview_handle: None,
             gemini_draft_logo_value: gemini.logo_value,
             gemini_draft_alpha_scale: gemini.alpha_scale_pct,
             gemini_draft_offset_x: gemini.offset_x,
@@ -294,6 +314,7 @@ impl UiSnapshot {
                 let has_unsaved = if self.viewer.extra_tools_open {
                     match self.viewer.extra_tool {
                         ExtraToolKind::QuickEdit => self.quick_edit.is_dirty(img.width, img.height),
+                        ExtraToolKind::Denoise => self.denoise.is_modified(),
                         ExtraToolKind::AiBackgroundRemover => {
                             self.bg_remove.enabled
                                 && !self.bg_remove.saved
@@ -465,11 +486,32 @@ pub enum WatermarkMsg {
     SaveOverwrite,
 }
 
+#[derive(Debug, Clone)]
+pub enum DenoiseMsg {
+    Undo,
+    Redo,
+    ToggleCompare,
+    Reset,
+    AutoEstimate,
+    SetMethod(DenoiseMethodKind),
+    LumaChanged(u8),
+    LumaRelease,
+    ChromaChanged(u8),
+    ChromaRelease,
+    DetailChanged(u8),
+    DetailRelease,
+    StrengthChanged(u8),
+    StrengthRelease,
+    SaveCopy,
+    SaveOverwrite,
+}
+
 /// Messages produced by pure UI components and runtime subscriptions.
 #[derive(Debug, Clone)]
 pub enum UiMessage {
     Kit(KitEvent),
     QuickEdit(QuickEditMsg),
+    Denoise(DenoiseMsg),
     Gemini(GeminiMsg),
     BgRemove(BgRemoveMsg),
     Watermark(WatermarkMsg),

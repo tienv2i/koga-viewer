@@ -40,6 +40,7 @@ pub struct LoadedImage {
 pub enum ExtraToolKind {
     #[default]
     QuickEdit,
+    Denoise,
     AiBackgroundRemover,
     AiWatermarkRemover,
     GeminiLogoRemover,
@@ -47,11 +48,12 @@ pub enum ExtraToolKind {
 
 impl ExtraToolKind {
     pub const ALL: &'static [Self] =
-        &[Self::QuickEdit, Self::AiBackgroundRemover, Self::AiWatermarkRemover, Self::GeminiLogoRemover];
+        &[Self::QuickEdit, Self::Denoise, Self::AiBackgroundRemover, Self::AiWatermarkRemover, Self::GeminiLogoRemover];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::QuickEdit => "quick_edit",
+            Self::Denoise => "denoise",
             Self::AiBackgroundRemover => "ai_bg_remover",
             Self::AiWatermarkRemover => "ai_watermark_remover",
             Self::GeminiLogoRemover => "gemini_logo_remover",
@@ -61,6 +63,7 @@ impl ExtraToolKind {
     pub const fn label_key(self) -> &'static str {
         match self {
             Self::QuickEdit => "viewer.extra_tools.quick_edit",
+            Self::Denoise => "viewer.extra_tools.denoise",
             Self::AiBackgroundRemover => "viewer.extra_tools.ai_bg_remover",
             Self::AiWatermarkRemover => "viewer.extra_tools.ai_watermark_remover",
             Self::GeminiLogoRemover => "viewer.extra_tools.gemini_logo_remover",
@@ -70,6 +73,7 @@ impl ExtraToolKind {
     pub fn from_id(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
             "quick_edit" => Some(Self::QuickEdit),
+            "denoise" | "image_denoise" => Some(Self::Denoise),
             "ai_bg_remover" | "ai_background_remover" => Some(Self::AiBackgroundRemover),
             "ai_watermark_remover" => Some(Self::AiWatermarkRemover),
             "gemini_logo_remover" => Some(Self::GeminiLogoRemover),

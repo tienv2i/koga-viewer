@@ -2,6 +2,7 @@
 
 mod ai_tools_controller;
 pub mod components;
+mod denoise_controller;
 mod quick_edit_controller;
 pub mod snapshot;
 
@@ -45,6 +46,7 @@ use koga_viewer_ui_kit::{
 use serde_json::json;
 
 use crate::ai_tools_controller::{AiSaveTarget, AiToolAction, AiToolsController};
+use crate::denoise_controller::{DenoiseAction, DenoiseController};
 use crate::quick_edit_controller::{QuickEditAction, QuickEditController};
 use crate::snapshot::{
     BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot, WatermarkMsg,
@@ -159,6 +161,7 @@ struct GuiApp {
     sidebar_resizing: bool,
     sidebar_resize_cursor: Option<Point>,
     quick_edit: QuickEditController,
+    denoise: DenoiseController,
     ai_tools: AiToolsController,
     last_dialog_id: Option<u64>,
     system_dialogs: SystemDialogManager,
@@ -241,6 +244,7 @@ impl GuiApp {
             sidebar_resizing: false,
             sidebar_resize_cursor: None,
             quick_edit: QuickEditController::default(),
+            denoise: DenoiseController::default(),
             ai_tools: AiToolsController::default(),
             last_dialog_id,
             system_dialogs: SystemDialogManager::new(),
@@ -351,6 +355,13 @@ impl GuiApp {
                 self.dismiss_menus();
                 let action = self.quick_edit.handle_gemini_message(msg, &self.snapshot);
                 self.execute_quick_edit_action(action)
+            }
+            UiMessage::Denoise(msg) => {
+                if self.snapshot.is_ui_locked() {
+                    return Task::none();
+                }
+                let action = self.denoise.handle_message(msg, &self.snapshot);
+                self.execute_denoise_action(action)
             }
             UiMessage::BgRemove(msg) => {
                 if locked {
@@ -655,6 +666,24 @@ impl GuiApp {
         }
     }
 
+    fn execute_denoise_action(&mut self, action: DenoiseAction) -> Task<UiMessage> {
+        match action {
+            DenoiseAction::None => {
+                self.denoise.sync_into_snapshot(&mut self.snapshot);
+                Task::none()
+            }
+            DenoiseAction::Dispatch(ctrl, cmd) => self.dispatch_gui("win:1".to_string(), ctrl, cmd),
+            DenoiseAction::OpenSaveCopyDialog { suggested_path, format } => {
+                if let Some(id) = self.system_dialogs.begin(SystemDialogKind::SaveFile) {
+                    self.denoise.pending_save_copy = true;
+                    let spec = SystemDialogSpec::viewer_export(&suggested_path, &format);
+                    return Task::perform(run_save_file_async(id, spec), UiMessage::FilePicked);
+                }
+                Task::none()
+            }
+        }
+    }
+
     fn execute_ai_tool_action(&mut self, action: AiToolAction) -> Task<UiMessage> {
         match action {
             AiToolAction::None => {
@@ -823,6 +852,15 @@ impl GuiApp {
                         };
                         let cmd = CommandInvocation::new(cmd_id, json!({ "path": path.to_string_lossy() }));
                         return self.dispatch_gui("win:1".to_string(), ctrl.to_string(), cmd);
+                    }
+                    return Task::none();
+                }
+                if self.denoise.pending_save_copy {
+                    self.denoise.pending_save_copy = false;
+                    if let Some(path) = res.path {
+                        let cmd =
+                            CommandInvocation::new("viewer.denoise.save", json!({ "path": path.to_string_lossy() }));
+                        return self.dispatch_gui("win:1".to_string(), "denoise.save_copy".to_string(), cmd);
                     }
                     return Task::none();
                 }
@@ -1258,6 +1296,7 @@ impl GuiApp {
         }
         self.sync_local_thumbnails();
         self.quick_edit.sync_into_snapshot(&mut self.snapshot);
+        self.denoise.sync_into_snapshot(&mut self.snapshot);
         self.ai_tools.sync_into_snapshot(&mut self.snapshot);
         if self.decode_ms.is_none() && self.snapshot.viewer.load_status == LoadStatus::Ready {
             self.decode_ms = Some(self.start_time.elapsed().as_secs_f64() * 1000.0);

@@ -80,6 +80,10 @@ pub fn view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, width: f32) -> Elemen
             quick_edit_body(tokens, snap, img.width, img.height, enabled),
             Some(quick_edit_footer(tokens, snap, img.width, img.height, enabled)),
         ),
+        (ExtraToolKind::Denoise, Some(_)) => (
+            crate::components::denoise_sidebar::denoise_body(tokens, snap, enabled),
+            Some(crate::components::denoise_sidebar::denoise_footer(tokens, snap, enabled)),
+        ),
         (ExtraToolKind::AiBackgroundRemover, Some(_)) => (
             crate::components::ai_tools_sidebar::bg_remove_body(tokens, snap, enabled),
             Some(crate::components::ai_tools_sidebar::bg_remove_footer(tokens, snap, enabled)),
