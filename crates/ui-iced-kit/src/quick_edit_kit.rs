@@ -648,10 +648,20 @@ pub fn color_picker_panel<'a, Message: Clone + 'a>(
         let on_ch = on_event.clone();
         let on_rel = on_event.clone();
         let val = rgba[idx];
-        let s_row = labeled_slider_row(
+        let minus = on_ch.clone();
+        let plus = on_ch.clone();
+        let value = text(val.to_string()).size(tokens.raw.font_size_sm).color(tokens.text).width(Length::Fixed(34.0));
+        let stepper = row![
+            toolbar_icon_button(tokens, IconId::Minus, None, false, enabled && val > 0, minus_step(minus, idx, val)),
+            value,
+            toolbar_icon_button(tokens, IconId::Plus, None, false, enabled && val < 255, plus_step(plus, idx, val)),
+        ]
+        .spacing(4)
+        .align_y(Alignment::Center);
+        let slider_row = labeled_slider_row(
             tokens,
             lbl,
-            val.to_string(),
+            String::new(),
             f32::from(val),
             0.0..=255.0,
             1.0,
@@ -659,10 +669,19 @@ pub fn color_picker_panel<'a, Message: Clone + 'a>(
             move |v| on_ch(ColorPickerEvent::ChannelChanged(idx, v.round().clamp(0.0, 255.0) as u8)),
             on_rel(ColorPickerEvent::ChannelRelease),
         );
+        let s_row = column![row![slider_row, stepper].spacing(8).align_y(Alignment::Center)].width(Length::Fill);
         sliders = sliders.push(s_row);
     }
 
     column![hex_row, swatches, sliders].spacing(6).width(Length::Fill).into()
+}
+
+fn minus_step<Message: Clone>(on_event: impl Fn(ColorPickerEvent) -> Message, idx: usize, val: u8) -> Message {
+    on_event(ColorPickerEvent::ChannelChanged(idx, val.saturating_sub(1)))
+}
+
+fn plus_step<Message: Clone>(on_event: impl Fn(ColorPickerEvent) -> Message, idx: usize, val: u8) -> Message {
+    on_event(ColorPickerEvent::ChannelChanged(idx, val.saturating_add(1)))
 }
 
 /// Renders a compact labeled slider row with right-aligned numeric readout and `on_release` commit hook.

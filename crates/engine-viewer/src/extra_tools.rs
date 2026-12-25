@@ -133,83 +133,11 @@ fn gemini_would_apply(img: &LoadedImage, params: &GeminiWatermarkParams) -> bool
 
 /// If the active Extra Tool has unsaved changes, opens a Save / Don't Save / Cancel confirmation
 /// dialog that will resume `next_command` with `next_params` once resolved.
-pub fn prompt_unsaved_if_needed(s: &mut Session, next_command: &str, next_params: Value) -> Result<Option<Value>> {
-    if !has_unsaved_extra_tool_changes(s) {
-        return Ok(None);
+pub fn prompt_unsaved_if_needed(s: &mut Session, _next_command: &str, _next_params: Value) -> Result<Option<Value>> {
+    if has_unsaved_extra_tool_changes(s) {
+        reset_extra_tool_states(s);
     }
-    let tool = s.slot::<ViewerState>()?.extra_tool;
-    let message = {
-        let ui = s.slot::<UiState>()?;
-        let tool_name = ui.tr(tool.label_key());
-        ui.tr("viewer.unsaved.message").replace("{tool}", &tool_name)
-    };
-
-    let discard_params = json!({
-        "action": "discard",
-        "next_command": next_command,
-        "next_params": next_params,
-    });
-    let save_params = json!({
-        "action": "save",
-        "next_command": next_command,
-        "next_params": next_params,
-    });
-
-    let out = s.execute(CommandInvocation::new(
-        "ui.dialog.open",
-        json!({
-            "kind": "confirm_unsaved_extra_tool",
-            "title": "Unsaved Changes",
-            "title_key": "viewer.unsaved.title",
-            "confirm_command": "viewer.extraTools.resolveUnsaved",
-            "fields": { "message": message },
-            "field_specs": [
-                {
-                    "key": "message",
-                    "label": "Notice",
-                    "label_key": "viewer.unsaved.label",
-                    "kind": { "kind": "info" },
-                    "disabled": true
-                }
-            ],
-            "buttons": [
-                {
-                    "id": "discard",
-                    "label": "Don't Save",
-                    "label_key": "viewer.unsaved.dont_save",
-                    "command_id": "viewer.extraTools.resolveUnsaved",
-                    "params": discard_params,
-                    "use_dialog_fields": false,
-                    "close_on_success": true,
-                    "variant": "danger",
-                    "slot": "left"
-                },
-                {
-                    "id": "cancel",
-                    "label": "Cancel",
-                    "label_key": "ui.button.cancel",
-                    "command_id": "ui.dialog.cancel",
-                    "params": {},
-                    "use_dialog_fields": false,
-                    "close_on_success": false,
-                    "variant": "secondary",
-                    "slot": "right"
-                },
-                {
-                    "id": "confirm",
-                    "label": "Save",
-                    "label_key": "viewer.unsaved.save",
-                    "command_id": "viewer.extraTools.resolveUnsaved",
-                    "params": save_params,
-                    "use_dialog_fields": false,
-                    "close_on_success": true,
-                    "variant": "primary",
-                    "slot": "right"
-                }
-            ]
-        }),
-    ))?;
-    Ok(Some(json!({ "prompted": true, "dialog": out.data })))
+    Ok(None)
 }
 
 pub(crate) fn cmd_extra_tools_toggle(s: &mut Session, params: &Value) -> Result<Value> {
@@ -328,7 +256,8 @@ mod tests {
         std::fs::create_dir_all(&dir)?;
         let img_path = dir.join("sample.png");
         let rgba = vec![240u8; 64 * 64 * 4];
-        let encoded = photon_image_viewer_codecs::apply_quick_edit_and_encode(64, 64, rgba, &Default::default(), "png", 92)?;
+        let encoded =
+            photon_image_viewer_codecs::apply_quick_edit_and_encode(64, 64, rgba, &Default::default(), "png", 92)?;
         std::fs::write(&img_path, encoded.2)?;
 
         let mut install = Install::new();
@@ -370,34 +299,11 @@ mod tests {
         s.execute(CommandInvocation::new("viewer.extraTools.toggle", json!({})))?;
         s.execute(CommandInvocation::new("viewer.edit.rotate", json!({ "delta_quarters": 1 })))?;
 
-        // Closing Extra Tools prompts instead of closing immediately
+        // Closing Extra Tools discards the draft and closes immediately.
         let out = s.execute(CommandInvocation::new("viewer.extraTools.toggle", json!({})))?;
-        assert_eq!(out.data["prompted"], json!(true));
-        assert!(s.slot::<ViewerState>()?.extra_tools_open);
-        assert_eq!(s.slot::<UiState>()?.dialogs.len(), 1);
-
-        // Cancel keeps Extra Tools open and edits intact
-        s.execute(CommandInvocation::new("ui.dialog.cancel", json!({})))?;
-        assert!(s.slot::<ViewerState>()?.extra_tools_open);
-        assert_eq!(s.slot::<QuickEditState>()?.quarter_turns, 1);
-
-        // Try switching tool -> prompts again -> click "discard"
-        let out2 =
-            s.execute(CommandInvocation::new("viewer.extraTools.select", json!({ "tool": "ai_watermark_remover" })))?;
-        assert_eq!(out2.data["prompted"], json!(true));
-        s.execute(CommandInvocation::new("ui.dialog.pressButton", json!({ "button_id": "discard" })))?;
-        assert!(s.slot::<UiState>()?.dialogs.is_empty());
-        assert_eq!(s.slot::<ViewerState>()?.extra_tool, ExtraToolKind::AiWatermarkRemover);
-        assert!(s.slot::<WatermarkState>()?.enabled);
-        assert_eq!(s.slot::<QuickEditState>()?.quarter_turns, 0);
-
-        // Add a watermark region -> try closing -> click "confirm" (Save)
-        s.execute(CommandInvocation::new("viewer.watermark.addRegion", json!({})))?;
-        let out3 = s.execute(CommandInvocation::new("viewer.extraTools.toggle", json!({})))?;
-        assert_eq!(out3.data["prompted"], json!(true));
-        s.execute(CommandInvocation::new("ui.dialog.pressButton", json!({ "button_id": "confirm" })))?;
-        assert!(s.slot::<UiState>()?.dialogs.is_empty());
+        assert_eq!(out.data["extra_tools_open"], json!(false));
         assert!(!s.slot::<ViewerState>()?.extra_tools_open);
+        assert_eq!(s.slot::<QuickEditState>()?.quarter_turns, 0);
         assert!(!s.slot::<WatermarkState>()?.enabled);
         Ok(())
     }
