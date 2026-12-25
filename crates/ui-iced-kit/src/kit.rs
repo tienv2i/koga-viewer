@@ -476,7 +476,32 @@ pub fn segmented_group<'a, Message: Clone + 'a>(
     container(r).width(Length::Fill).padding(1).clip(true).style(move |_| tokens.segmented_frame_style()).into()
 }
 
-/// Renders a 1px horizontal divider line matching `ui-egui::kit::divider`.
+/// Renders a shared token-styled picker for L6 panels.
+pub fn themed_pick_list<'a, T, Message>(
+    tokens: ThemeTokens,
+    options: Vec<T>,
+    selected: Option<T>,
+    enabled: bool,
+    on_select: impl Fn(T) -> Message + 'a,
+) -> Element<'a, Message>
+where
+    T: Clone + PartialEq + std::fmt::Display + 'a,
+    Message: Clone + 'a,
+{
+    if enabled {
+        pick_list(options, selected, on_select)
+            .width(Length::Fill)
+            .text_size(tokens.raw.font_size_sm)
+            .padding([5, 8])
+            .style(move |_, state| tokens.pick_list_style(state))
+            .menu_style(move |_| tokens.pick_menu_style())
+            .into()
+    } else {
+        let label = selected.map_or_else(String::new, |value| value.to_string());
+        text(label).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None).into()
+    }
+}
+
 pub fn divider<'a, Message: 'a>(tokens: ThemeTokens) -> Element<'a, Message> {
     container(space::horizontal())
         .width(Length::Fill)

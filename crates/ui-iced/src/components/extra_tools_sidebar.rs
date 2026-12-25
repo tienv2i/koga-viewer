@@ -7,7 +7,7 @@ use photon_image_viewer_engine::{
     GeminiSizeKind, IconId, QuickEditTab,
 };
 use photon_image_viewer_ui_iced_kit::kit::{
-    divider, right_tool_sidebar, segmented_group, themed_panel, toggle_control, toolbar_icon_button,
+    divider, right_tool_sidebar, segmented_group, themed_panel, themed_pick_list, toggle_control, toolbar_icon_button,
 };
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     SizeFormLabels, SizePresetOption, anchor_grid_3x3, color_picker_panel, compact_icon_label_button,
@@ -210,7 +210,8 @@ fn quick_edit_body<'a>(
 }
 
 fn tab_label(base: &str, dirty: bool) -> String {
-    if dirty { format!("{base} •") } else { base.to_string() }
+    let _ = dirty;
+    base.to_string()
 }
 
 fn transform_tab_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
@@ -381,20 +382,9 @@ fn resize_tab_view<'a>(
         FilterChoice { filter: EditResampleFilter::Nearest, label: snap.ui.tr("viewer.edit.filter.nearest") },
     ];
     let selected_filter = filter_opts.iter().find(|f| f.filter == snap.quick_edit.filter).cloned();
-    let filter_picker: Element<'a, UiMessage> = if enabled {
-        pick_list(filter_opts, selected_filter, |c| UiMessage::QuickEdit(QuickEditMsg::SetFilter(c.filter)))
-            .width(Length::Fill)
-            .text_size(tokens.raw.font_size_sm)
-            .padding([4, 8])
-            .style(move |_, st| tokens.pick_list_style(st))
-            .menu_style(move |_| tokens.pick_menu_style())
-            .into()
-    } else {
-        text(selected_filter.map_or_else(String::new, |f| f.label))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .into()
-    };
+    let filter_picker = themed_pick_list(tokens, filter_opts, selected_filter, enabled, |c| {
+        UiMessage::QuickEdit(QuickEditMsg::SetFilter(c.filter))
+    });
     col = col.push(divider(tokens)).push(
         row![
             text(snap.ui.tr("viewer.edit.filter"))
