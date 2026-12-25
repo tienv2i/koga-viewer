@@ -785,3 +785,42 @@ impl<'a, Message: 'a> From<RegionBoxOverlay> for Element<'a, Message> {
 pub fn sidebar_footer_strip<'a, Message: 'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content).width(Length::Fill).padding(Padding { top: 8.0, right: 10.0, bottom: 10.0, left: 6.0 }).into()
 }
+
+/// Slider row with compact decrement/value/increment controls.
+#[allow(clippy::too_many_arguments)]
+pub fn labeled_stepper_slider_row<'a, Message: Clone + 'a>(
+    tokens: ThemeTokens,
+    label: String,
+    value_label: String,
+    value: f32,
+    range: std::ops::RangeInclusive<f32>,
+    step: f32,
+    enabled: bool,
+    on_change: impl Fn(f32) -> Message + 'a,
+    on_release: Message,
+    decrement: Message,
+    increment: Message,
+) -> Element<'a, Message> {
+    let min = *range.start();
+    let max = *range.end();
+    let stepper = row![
+        toolbar_icon_button(tokens, IconId::Minus, None, false, enabled && value > min, decrement),
+        text(value_label).size(tokens.raw.font_size_sm).color(tokens.text).width(Length::Fixed(42.0)),
+        toolbar_icon_button(tokens, IconId::Plus, None, false, enabled && value < max, increment)
+    ]
+    .spacing(2)
+    .align_y(Alignment::Center);
+    let header = row![
+        text(label).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None),
+        space::horizontal(),
+        stepper
+    ]
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+    let bar: Element<'a, Message> = if enabled {
+        slider(range, value, on_change).step(step).on_release(on_release).width(Length::Fill).into()
+    } else {
+        slider(range, value, on_change).step(step).width(Length::Fill).into()
+    };
+    column![header, bar].spacing(2).width(Length::Fill).into()
+}
