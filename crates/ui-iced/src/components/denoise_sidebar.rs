@@ -3,8 +3,10 @@
 use iced::widget::{column, row, space, text};
 use iced::{Alignment, Element, Length};
 use photon_image_viewer_engine::{ButtonVariant, DenoiseMethodKind, IconId};
-use photon_image_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toolbar_icon_button};
-use photon_image_viewer_ui_iced_kit::quick_edit_kit::{labeled_slider_row, sidebar_footer_strip, standard_action_button};
+use photon_image_viewer_ui_iced_kit::kit::{segmented_group, toolbar_icon_button, widget_card};
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
+    labeled_slider_row, sidebar_footer_strip, standard_action_button,
+};
 use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 
 use crate::snapshot::{DenoiseMsg, UiMessage, UiSnapshot};
@@ -138,10 +140,14 @@ pub fn denoise_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool
     .spacing(10)
     .width(Length::Fill);
 
-    column![action_strip, divider(tokens), themed_panel(tokens, method_block), themed_panel(tokens, sliders)]
-        .spacing(10)
-        .width(Length::Fill)
-        .into()
+    column![
+        action_strip,
+        widget_card(tokens, snap.ui.tr("viewer.denoise.method"), method_block),
+        widget_card(tokens, snap.ui.tr("viewer.denoise.strength"), sliders),
+    ]
+    .spacing(10)
+    .width(Length::Fill)
+    .into()
 }
 
 pub fn denoise_footer<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {

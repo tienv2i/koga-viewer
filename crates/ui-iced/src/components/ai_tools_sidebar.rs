@@ -8,7 +8,9 @@ use photon_image_viewer_engine::{
     BgEngineKind, BgOutputKind, BgPreviewKind, ButtonVariant, IconId, LAMA_APPROX_SIZE_MB, RembgModelKind,
     WatermarkMethodKind, WatermarkShapeKind,
 };
-use photon_image_viewer_ui_iced_kit::kit::{divider, segmented_group, themed_panel, toggle_control, toolbar_icon_button};
+use photon_image_viewer_ui_iced_kit::kit::{
+    divider, segmented_group, toggle_control, toolbar_icon_button, widget_card,
+};
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     color_picker_panel, compact_icon_label_button, labeled_slider_row, sidebar_footer_strip, standard_action_button,
 };
@@ -212,7 +214,7 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         if let Some(err) = &snap.bg_error {
             model_card = model_card.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
         }
-        col = col.push(themed_panel(tokens, model_card));
+        col = col.push(widget_card(tokens, snap.ui.tr("viewer.bg.model"), model_card));
     } else {
         let mut matte_group = column![labeled_slider_row(
             tokens,
@@ -582,7 +584,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             .size(tokens.raw.font_size_sm)
             .color(tokens.text_muted)
             .wrapping(text::Wrapping::None),
-        themed_panel(tokens, reg_card),
+        widget_card(tokens, snap.ui.tr("viewer.wm.regions"), reg_card),
     ]
     .spacing(4)
     .width(Length::Fill);
@@ -688,7 +690,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         if let Some(err) = &snap.wm_error {
             lama_card = lama_card.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
         }
-        method_group = method_group.push(themed_panel(tokens, lama_card));
+        method_group = method_group.push(widget_card(tokens, snap.ui.tr("viewer.wm.model"), lama_card));
     }
 
     method_group = method_group
