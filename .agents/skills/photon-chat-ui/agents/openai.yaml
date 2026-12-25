@@ -1,0 +1,4 @@
+interface:
+  display_name: "Photon Chat UI"
+  short_description: "Design and review responsive Photon Chat settings cards"
+  default_prompt: "Use $photon-chat-ui to design or review a Photon Chat settings panel."
