@@ -6,7 +6,7 @@ Uses a layered headless Engine Core (`L0`–`L3`), Shared Media Codecs (`L1`), P
 
 ## Highlights
 
-- **Supported Image Formats**: `PNG`, `JPEG`, `WebP`, `GIF`, `BMP`, `TIFF`, `AVIF` (in-process `avif-native`/`dav1d`), `HEIC`/`HEIF`, `ICNS`, `ICO` with EXIF auto-orientation and IFD1 embedded thumbnail extraction.
+- **Supported Image Formats**: `PNG`, `JPEG`, `WebP`, `GIF`, `BMP`, `TIFF`, `AVIF` (in-process `avif-native`/`dav1d`), `JP2`/`J2K`/`JPX` (pure-Rust `hayro-jpeg2000`), `HEIC`/`HEIF` (via optional `ffmpeg`/`libheif`/`imagemagick`), `ICNS`, `ICO` with EXIF auto-orientation and IFD1 embedded thumbnail extraction.
 - **High-Speed Pipelined Decoding**: `BufReader` streaming, `Tier 2` `512×512` padded-tile mip pyramids for `> 4096 px` images, `Tier 3` low-RAM streaming overview (`> 512 MiB` raw PNG/TIFF/JPEG), async background sibling scan, and local GUI GPU thumbnail LRU cache (`ThumbnailCoordinator`).
 - **Desktop Polish & Automation**: Native Wayland `text-scaling-factor` scaling + GNOME-aware `window_titlebar` (`KOGA_VIEWER_CSD`), custom SVG/PNG app icon (`assets/icons/koga-viewer.*`), persistent settings (`~/.config/koga-viewer/settings.json`), tabbed Settings (`General`, `Appearance`, `Debug` IME test), floating capsule bottom bar, EN/VI i18n, keyboard shortcuts, locked modal dialogs with Live Preview, Freedesktop Trash (`Del`), and loopback TCP JSON-lines RPC (`LiveControlServer`).
 

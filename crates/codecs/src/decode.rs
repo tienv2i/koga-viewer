@@ -294,19 +294,29 @@ fn decode_dynamic_image_with_mime(path: &Path, mime: &str) -> Result<DynamicImag
             .or_else(|_| decode_container_via_cli(path, mime, &["opj_decompress", "magick"])),
         "image/avif" | "image/avif-sequence" => decode_with_image_reader(path, Some(ImageFormat::Avif))
             .or_else(|_| decode_container_via_cli(path, mime, &["avifdec", "heif-convert", "ffmpeg", "magick"])),
-        "image/heic" | "image/heic-sequence" | "image/heif" | "image/heif-sequence" => decode_via_ffmpeg_pam(path)
-            .or_else(|_| decode_container_via_cli(path, mime, &["heif-convert", "heif-dec", "magick"])),
+        "image/heic" | "image/heic-sequence" | "image/heif" | "image/heif-sequence" => {
+            decode_via_ffmpeg_pam(path, None)
+                .or_else(|_| decode_container_via_cli(path, mime, &["heif-dec", "heif-convert", "magick"]))
+                .map_err(|e| {
+                    EngineError::Failed(format!(
+                        "{e} (install `libheif` / `ffmpeg` / `imagemagick` to decode HEIC/HEIF)"
+                    ))
+                })
+        }
         _ => decode_with_image_reader(path, mime_to_image_format(mime)),
     }
 }
 
-fn decode_via_ffmpeg_pam(path: &Path) -> Result<DynamicImage> {
-    let out = Command::new("ffmpeg")
-        .args(["-v", "error", "-y", "-i"])
-        .arg(path)
-        .args(["-frames:v", "1", "-f", "image2pipe", "-vcodec", "pam", "-pix_fmt", "rgba", "-"])
-        .output()
-        .map_err(|e| EngineError::Failed(format!("ffmpeg spawn failed: {e}")))?;
+pub(crate) fn decode_via_ffmpeg_pam(path: &Path, max_edge: Option<u32>) -> Result<DynamicImage> {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-v", "error", "-y", "-i"]).arg(path).args(["-map", "0:v:0", "-frames:v", "1"]);
+    if let Some(edge) = max_edge {
+        let cap = edge.clamp(48, 4096);
+        let filter = format!("scale='min({cap},iw)':'min({cap},ih)':force_original_aspect_ratio=decrease");
+        cmd.args(["-vf", &filter]);
+    }
+    cmd.args(["-f", "image2pipe", "-vcodec", "pam", "-pix_fmt", "rgba", "-"]);
+    let out = cmd.output().map_err(|e| EngineError::Failed(format!("ffmpeg spawn failed: {e}")))?;
     if !out.status.success() {
         return Err(EngineError::Failed(String::from_utf8_lossy(&out.stderr).trim().to_string()));
     }
@@ -398,7 +408,7 @@ fn run_decoder_tool(tool: &str, input: &Path, out_png: &Path) -> std::result::Re
             cmd.args(["-j", "all", "--png-compress", "1"]).arg(input).arg(out_png);
         }
         "ffmpeg" => {
-            cmd.args(["-v", "error", "-y", "-i"]).arg(input).args(["-frames:v", "1"]).arg(out_png);
+            cmd.args(["-v", "error", "-y", "-i"]).arg(input).args(["-map", "0:v:0", "-frames:v", "1"]).arg(out_png);
         }
         "opj_decompress" => {
             cmd.arg("-i").arg(input).arg("-o").arg(out_png);

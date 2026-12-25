@@ -52,8 +52,10 @@ const VIEWER_IMAGE_EXTS: &[&str] = &[
     "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "heif", "hif", "jp2", "j2k", "j2c",
     "jpc", "jpx", "icns", "ico",
 ];
-const PAINTER_OPEN_EXTS: &[&str] =
-    &["ora", "psd", "svg", "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "avif", "heic", "icns", "ico"];
+const PAINTER_OPEN_EXTS: &[&str] = &[
+    "ora", "psd", "svg", "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "avif", "heic", "heif", "hif",
+    "jp2", "j2k", "j2c", "jpc", "jpx", "icns", "ico",
+];
 
 impl SystemDialogSpec {
     /// Standard image-viewer Open dialog filter preset.
