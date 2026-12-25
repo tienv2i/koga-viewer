@@ -23,6 +23,9 @@ pub const SUPPORTED_IMAGE_MIME_TYPES: &[&str] = &[
     "image/heif-sequence",
     "image/icns",
     "image/x-icns",
+    "image/jp2",
+    "image/jpx",
+    "image/x-jp2-codestream",
     "image/vnd.microsoft.icon",
     "image/x-icon",
 ];
@@ -31,6 +34,12 @@ pub const SUPPORTED_IMAGE_MIME_TYPES: &[&str] = &[
 pub fn detect_mime_type(path: &Path, bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"icns") {
         return Some("image/icns");
+    }
+    if bytes.starts_with(b"\x00\x00\x00\x0CjP  \r\n\x87\n") {
+        return Some(detect_jp2_container_mime(bytes));
+    }
+    if bytes.starts_with(&[0xFF, 0x4F, 0xFF, 0x51]) {
+        return Some("image/x-jp2-codestream");
     }
     if let Some(iso_mime) = detect_isobmff_mime(path, bytes) {
         return Some(iso_mime);
@@ -52,6 +61,9 @@ pub fn mime_from_extension(path: &Path) -> Option<&'static str> {
             "heif" | "hif" => return Some("image/heif"),
             "icns" => return Some("image/icns"),
             "ico" => return Some("image/x-icon"),
+            "jp2" => return Some("image/jp2"),
+            "jpx" | "jpf" => return Some("image/jpx"),
+            "j2k" | "j2c" | "jpc" => return Some("image/x-jp2-codestream"),
             _ => {}
         }
     }
@@ -95,6 +107,14 @@ fn detect_isobmff_mime(path: &Path, bytes: &[u8]) -> Option<&'static str> {
             .or(Some("image/heif"));
     }
     None
+}
+
+fn detect_jp2_container_mime(bytes: &[u8]) -> &'static str {
+    // ftyp box immediately follows the 12-byte JPEG 2000 signature box.
+    if bytes.len() >= 24 && &bytes[16..20] == b"ftyp" && &bytes[20..24] == b"jpx " {
+        return "image/jpx";
+    }
+    "image/jp2"
 }
 
 fn brand_to_mime(brand: &[u8]) -> Option<&'static str> {

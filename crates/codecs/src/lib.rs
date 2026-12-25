@@ -10,6 +10,7 @@ pub mod encode;
 pub mod exif;
 pub mod gemini_dewatermark;
 pub mod icns;
+pub mod jp2;
 pub mod mime;
 pub mod stream;
 pub mod thumbnail;
@@ -45,6 +46,7 @@ pub use gemini_dewatermark::{
     remove_gemini_watermark_with_report,
 };
 pub use icns::decode_icns_from_bytes;
+pub use jp2::{decode_jp2_from_bytes, decode_jp2_overview_from_path, probe_jp2_dimensions};
 pub use mime::{SUPPORTED_IMAGE_MIME_TYPES, detect_mime_type, mime_from_extension};
 pub use stream::{OverviewAccumulator, stream_file_overview};
 pub use thumbnail::{LoadedThumbnail, ThumbEvent, ThumbnailCoordinator, decode_thumbnail_rgba8};

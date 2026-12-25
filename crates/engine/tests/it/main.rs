@@ -406,6 +406,22 @@ fn mime_and_icns_decoder_support_avif_heic_icns_and_ico() -> Result<(), Box<dyn 
     );
     assert_eq!(koga_viewer_engine::mime_from_extension(std::path::Path::new("icon.icns")), Some("image/icns"));
     assert_eq!(koga_viewer_engine::mime_from_extension(std::path::Path::new("icon.ico")), Some("image/x-icon"));
+    assert_eq!(koga_viewer_engine::mime_from_extension(std::path::Path::new("scan.jp2")), Some("image/jp2"));
+    assert_eq!(
+        koga_viewer_engine::mime_from_extension(std::path::Path::new("scan.j2k")),
+        Some("image/x-jp2-codestream")
+    );
+    assert_eq!(
+        koga_viewer_engine::detect_mime_type(std::path::Path::new("x.bin"), b"\x00\x00\x00\x0CjP  \r\n\x87\n"),
+        Some("image/jp2")
+    );
+    assert_eq!(
+        koga_viewer_engine::detect_mime_type(std::path::Path::new("x.bin"), b"\xFF\x4F\xFF\x51"),
+        Some("image/x-jp2-codestream")
+    );
+    assert!(koga_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/jp2"));
+    assert!(koga_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/jpx"));
+    assert!(koga_viewer_engine::SUPPORTED_IMAGE_MIME_TYPES.contains(&"image/x-jp2-codestream"));
 
     // Build a valid `.icns` container embedding a 16x16 PNG inside an `icp4` chunk.
     let dir = std::env::temp_dir().join(format!("koga_viewer_it_icns_{}", std::process::id()));

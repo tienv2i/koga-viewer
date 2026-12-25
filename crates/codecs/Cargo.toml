@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 image = { workspace = true }
+hayro-jpeg2000 = { workspace = true }
 png = { workspace = true }
 tiff = { workspace = true }
 ort = { workspace = true }

@@ -259,6 +259,14 @@ pub fn decode_thumbnail_rgba8(path: &Path, max_edge: u32) -> std::result::Result
         return Ok(out);
     }
 
+    if matches!(mime, "image/jp2" | "image/jpx" | "image/x-jp2-codestream")
+        && let Ok(Some((_, _, ov))) = crate::jp2::decode_jp2_overview_from_path(path, bucket)
+    {
+        let out = shrink_rgba_to_bucket(ov, bucket)?;
+        write_disk_thumb_cache(path, bucket, out.0, out.1, &out.2);
+        return Ok(out);
+    }
+
     if matches!(mime, "image/png" | "image/tiff" | "image/jpeg")
         && let Some(fmt) = mime_to_image_format(mime)
         && let Some((src_w, src_h)) = probe_dimensions_with_format(path, fmt)

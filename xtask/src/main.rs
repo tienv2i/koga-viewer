@@ -247,7 +247,7 @@ fn write_desktop_entry(target: &InstallTarget, bin_dir: &std::path::Path) -> Res
     let full_bin = bin_dir.join(exe_name(target.bin));
     let bin_str = full_bin.display();
     let body = format!(
-        "[Desktop Entry]\nType=Application\nName={}\nIcon={}\nStartupWMClass={}\nTryExec={}\nExec={} %f\nTerminal=false\nCategories={}\nMimeType=image/png;image/apng;image/jpeg;image/webp;image/gif;image/bmp;image/x-bmp;image/x-ms-bmp;image/tiff;image/avif;image/avif-sequence;image/heic;image/heic-sequence;image/heif;image/heif-sequence;image/icns;image/x-icns;image/vnd.microsoft.icon;image/x-icon;\n",
+        "[Desktop Entry]\nType=Application\nName={}\nIcon={}\nStartupWMClass={}\nTryExec={}\nExec={} %f\nTerminal=false\nCategories={}\nMimeType=image/png;image/apng;image/jpeg;image/webp;image/gif;image/bmp;image/x-bmp;image/x-ms-bmp;image/tiff;image/avif;image/avif-sequence;image/heic;image/heic-sequence;image/heif;image/heif-sequence;image/jp2;image/jpx;image/x-jp2-codestream;image/icns;image/x-icns;image/vnd.microsoft.icon;image/x-icon;\n",
         target.label, icon_value, target.bin, bin_str, bin_str, target.categories
     );
     std::fs::write(&path, body).map_err(|e| e.to_string())?;

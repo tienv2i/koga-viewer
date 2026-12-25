@@ -28,6 +28,12 @@ pub fn decode_icns_from_bytes(bytes: &[u8]) -> Result<DynamicImage> {
         {
             let area = img.width().saturating_mul(img.height());
             png_candidates.push((area, img));
+        } else if (payload.starts_with(b"\x00\x00\x00\x0CjP  \r\n\x87\n")
+            || payload.starts_with(&[0xFF, 0x4F, 0xFF, 0x51]))
+            && let Ok(img) = crate::jp2::decode_jp2_from_bytes(payload)
+        {
+            let area = img.width().saturating_mul(img.height());
+            png_candidates.push((area, img));
         } else if let Some((dim, is_mask)) = legacy_chunk_info(&tag) {
             if is_mask {
                 legacy_masks.push((dim, payload, tag));

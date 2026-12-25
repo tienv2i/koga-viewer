@@ -12,6 +12,7 @@ use koga_viewer_engine_core::{EngineError, Result};
 
 use crate::exif::{apply_exif_orientation_rgba, read_exif_orientation};
 use crate::icns::decode_icns_from_bytes;
+use crate::jp2::{decode_jp2_from_bytes, probe_jp2_dimensions};
 use crate::mime::{detect_mime_type, mime_to_image_format};
 use crate::stream::stream_file_overview;
 
@@ -242,6 +243,11 @@ pub(crate) fn probe_dimensions_with_format(path: &Path, fmt: ImageFormat) -> Opt
 
 /// Probes `(width, height)` from image file headers without decoding pixels.
 pub fn probe_image_dimensions(path: &Path) -> Result<(u32, u32)> {
+    if let Ok(hdr) = read_header_prefix(path)
+        && let Some("image/jp2" | "image/jpx" | "image/x-jp2-codestream") = detect_mime_type(path, &hdr)
+    {
+        return probe_jp2_dimensions(path);
+    }
     image::image_dimensions(path)
         .map_err(|e| EngineError::Failed(format!("failed reading dimensions for `{}`: {e}", path.display())))
 }
@@ -282,6 +288,10 @@ fn decode_dynamic_image_with_mime(path: &Path, mime: &str) -> Result<DynamicImag
                 fs::read(path).map_err(|e| EngineError::Failed(format!("failed to read `{}`: {e}", path.display())))?;
             decode_icns_from_bytes(&bytes)
         }
+        "image/jp2" | "image/jpx" | "image/x-jp2-codestream" => fs::read(path)
+            .map_err(|e| EngineError::Failed(format!("failed to read `{}`: {e}", path.display())))
+            .and_then(|bytes| decode_jp2_from_bytes(&bytes))
+            .or_else(|_| decode_container_via_cli(path, mime, &["opj_decompress", "magick"])),
         "image/avif" | "image/avif-sequence" => decode_with_image_reader(path, Some(ImageFormat::Avif))
             .or_else(|_| decode_container_via_cli(path, mime, &["avifdec", "heif-convert", "ffmpeg", "magick"])),
         "image/heic" | "image/heic-sequence" | "image/heif" | "image/heif-sequence" => decode_via_ffmpeg_pam(path)
@@ -390,6 +400,9 @@ fn run_decoder_tool(tool: &str, input: &Path, out_png: &Path) -> std::result::Re
         "ffmpeg" => {
             cmd.args(["-v", "error", "-y", "-i"]).arg(input).args(["-frames:v", "1"]).arg(out_png);
         }
+        "opj_decompress" => {
+            cmd.arg("-i").arg(input).arg("-o").arg(out_png);
+        }
         _ => {
             cmd.arg(input).arg(out_png);
         }
@@ -418,6 +431,27 @@ pub fn decode_file_with_budget(path: &Path, budget: &DecodeBudget) -> Result<Dec
     let name =
         path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
     let orient = if supports_exif_orient(mime) { read_exif_orientation(path) } else { 1 };
+
+    if matches!(mime, "image/jp2" | "image/jpx" | "image/x-jp2-codestream")
+        && let Ok((src_w, src_h)) = probe_jp2_dimensions(path)
+    {
+        let est_bytes = u64::from(src_w).saturating_mul(u64::from(src_h)).saturating_mul(4);
+        if est_bytes > budget.ram_budget_bytes
+            && let Some((raw_w, raw_h, ov)) = stream_file_overview(path, mime, budget.overview_max_edge)?
+        {
+            let (ov_w, ov_h) = ov.dimensions();
+            return Ok(DecodedImageData {
+                name,
+                mime_type: mime.to_string(),
+                width: raw_w,
+                height: raw_h,
+                overview_width: ov_w,
+                overview_height: ov_h,
+                overview_rgba8: Arc::new(ov.into_raw()),
+                pyramid: None,
+            });
+        }
+    }
 
     if matches!(mime, "image/png" | "image/tiff" | "image/jpeg")
         && let Some(fmt) = mime_to_image_format(mime)

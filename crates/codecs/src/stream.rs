@@ -114,6 +114,9 @@ pub fn stream_file_overview(path: &Path, mime: &str, target_max_edge: u32) -> Re
         "image/png" => stream_png_overview(path, target_max_edge),
         "image/tiff" => stream_tiff_overview(path, target_max_edge),
         "image/jpeg" => Ok(stream_jpeg_scaled_overview(path, target_max_edge)),
+        "image/jp2" | "image/jpx" | "image/x-jp2-codestream" => {
+            crate::jp2::decode_jp2_overview_from_path(path, target_max_edge)
+        }
         _ => Ok(None),
     }
 }

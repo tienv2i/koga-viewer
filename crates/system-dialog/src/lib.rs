@@ -48,8 +48,10 @@ pub struct SystemDialogSpec {
     pub filters: Vec<FileFilterSpec>,
 }
 
-const VIEWER_IMAGE_EXTS: &[&str] =
-    &["png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "heif", "hif", "icns", "ico"];
+const VIEWER_IMAGE_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "heif", "hif", "jp2", "j2k", "j2c",
+    "jpc", "jpx", "icns", "ico",
+];
 const PAINTER_OPEN_EXTS: &[&str] =
     &["ora", "psd", "svg", "png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "avif", "heic", "icns", "ico"];
 
@@ -484,6 +486,8 @@ mod tests {
         let v = SystemDialogSpec::viewer_open();
         assert!(v.filters[0].extensions.contains(&"avif"));
         assert!(v.filters[0].extensions.contains(&"heic"));
+        assert!(v.filters[0].extensions.contains(&"jp2"));
+        assert!(v.filters[0].extensions.contains(&"j2k"));
 
         let po = SystemDialogSpec::painter_open();
         assert!(po.filters[0].extensions.contains(&"ora"));
