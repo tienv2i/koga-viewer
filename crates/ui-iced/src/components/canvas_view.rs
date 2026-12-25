@@ -7,6 +7,7 @@ use koga_viewer_engine::{
 use koga_viewer_ui_iced_kit::image_stage::{ImageStage, TileQuad};
 use koga_viewer_ui_iced_kit::kit::{divider, edge_nav_pill, themed_toolbar, thumb_tile_button};
 use koga_viewer_ui_iced_kit::quick_edit_kit::{CropOverlay, RegionBoxOverlay};
+use koga_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_filter};
 use koga_viewer_ui_iced_kit::theme::ThemeTokens;
 use koga_viewer_ui_kit::CropDragHandle;
 
@@ -94,6 +95,23 @@ fn render_canvas<'a>(
         .into()
 }
 
+fn stage_element<'a>(stage: ImageStage) -> Element<'a, UiMessage> {
+    if uses_shader_filter(stage.preview_filter) {
+        ShaderImageStage {
+            overview: stage.overview,
+            draw_w: stage.draw_w,
+            draw_h: stage.draw_h,
+            pan: stage.pan,
+            rad: stage.rad,
+            tiles: stage.tiles,
+            preview_filter: stage.preview_filter,
+        }
+        .into_element()
+    } else {
+        stage.into()
+    }
+}
+
 fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Size) -> Element<'a, UiMessage> {
     let Some(img) = &snap.viewer.image else {
         return render_placeholder(tokens, snap);
@@ -122,7 +140,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         let zoom = snap.viewer.effective_zoom(bounds.width, bounds.height);
         let draw_w = (img.width as f32) * zoom;
         let draw_h = (img.height as f32) * zoom;
-        let stage: Element<'a, UiMessage> = ImageStage {
+        let stage = stage_element(ImageStage {
             overview: ai_handle.clone(),
             draw_w,
             draw_h,
@@ -131,8 +149,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             zoom,
             tiles: Vec::new(),
             preview_filter: snap.ui.preview_filter,
-        }
-        .into();
+        });
         return container(stage)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -154,7 +171,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         };
         let draw_w = (*pw).max(1) as f32 * zoom;
         let draw_h = (*ph).max(1) as f32 * zoom;
-        let stage: Element<'a, UiMessage> = ImageStage {
+        let stage = stage_element(ImageStage {
             overview: preview_handle.clone(),
             draw_w,
             draw_h,
@@ -163,8 +180,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             zoom,
             tiles: Vec::new(),
             preview_filter: snap.ui.preview_filter,
-        }
-        .into();
+        });
         return container(stage)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -206,7 +222,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         }
     }
 
-    let stage: Element<'a, UiMessage> = ImageStage {
+    let stage = stage_element(ImageStage {
         overview: handle,
         draw_w,
         draw_h,
@@ -215,8 +231,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         zoom,
         tiles,
         preview_filter: snap.ui.preview_filter,
-    }
-    .into();
+    });
 
     container(stage).width(Length::Fill).height(Length::Fill).clip(true).style(move |_| tokens.canvas_style()).into()
 }

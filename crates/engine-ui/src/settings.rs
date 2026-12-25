@@ -56,16 +56,26 @@ pub enum PreviewFilter {
     Bilinear,
     /// Crisp nearest-neighbor sampling at all zoom levels.
     Nearest,
+    /// Pixel-art friendly sharp bilinear WGSL shader.
+    SharpBilinear,
+    /// Catmull-Rom 4×4 bicubic WGSL shader.
+    Bicubic,
+    /// Lanczos 3-lobe 6×6 WGSL shader.
+    Lanczos3,
 }
 
 impl PreviewFilter {
-    pub const ALL: &'static [Self] = &[Self::Auto, Self::Bilinear, Self::Nearest];
+    pub const ALL: &'static [Self] =
+        &[Self::Auto, Self::Bilinear, Self::Nearest, Self::SharpBilinear, Self::Bicubic, Self::Lanczos3];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Auto => "auto",
             Self::Bilinear => "bilinear",
             Self::Nearest => "nearest",
+            Self::SharpBilinear => "sharp_bilinear",
+            Self::Bicubic => "bicubic",
+            Self::Lanczos3 => "lanczos3",
         }
     }
 
@@ -74,6 +84,9 @@ impl PreviewFilter {
             Self::Auto => "ui.settings.preview_filter.auto",
             Self::Bilinear => "ui.settings.preview_filter.bilinear",
             Self::Nearest => "ui.settings.preview_filter.nearest",
+            Self::SharpBilinear => "ui.settings.preview_filter.sharp_bilinear",
+            Self::Bicubic => "ui.settings.preview_filter.bicubic",
+            Self::Lanczos3 => "ui.settings.preview_filter.lanczos3",
         }
     }
 
@@ -82,6 +95,9 @@ impl PreviewFilter {
             "auto" => Some(Self::Auto),
             "bilinear" | "linear" | "smooth" => Some(Self::Bilinear),
             "nearest" | "crisp" | "pixel" => Some(Self::Nearest),
+            "sharp_bilinear" | "sharp-bilinear" => Some(Self::SharpBilinear),
+            "bicubic" | "catmull_rom" => Some(Self::Bicubic),
+            "lanczos3" | "lanczos" => Some(Self::Lanczos3),
             _ => None,
         }
     }
@@ -90,7 +106,7 @@ impl PreviewFilter {
     pub fn use_linear(self, zoom: f32) -> bool {
         match self {
             Self::Auto => !zoom.is_finite() || zoom < 4.0,
-            Self::Bilinear => true,
+            Self::Bilinear | Self::SharpBilinear | Self::Bicubic | Self::Lanczos3 => true,
             Self::Nearest => false,
         }
     }
@@ -277,7 +293,7 @@ pub fn settings_table() -> Table {
                         "show_viewer_controls": { "type": "boolean" },
                         "show_status_bar": { "type": "boolean" },
                         "anti_aliasing": { "type": "boolean" },
-                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest"] }
+                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest", "sharp_bilinear", "bicubic", "lanczos3"] }
                     }
                 }),
                 enabled: always_enabled,
@@ -302,7 +318,7 @@ pub fn settings_table() -> Table {
                         "show_viewer_controls": { "type": "boolean" },
                         "show_status_bar": { "type": "boolean" },
                         "anti_aliasing": { "type": "boolean" },
-                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest"] }
+                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest", "sharp_bilinear", "bicubic", "lanczos3"] }
                     }
                 }),
                 enabled: always_enabled,
