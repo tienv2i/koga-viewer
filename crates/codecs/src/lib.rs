@@ -5,6 +5,7 @@
 pub mod bg_onnx;
 pub mod bg_remove;
 pub mod decode;
+pub mod denoise;
 pub mod edit;
 pub mod encode;
 pub mod exif;
@@ -31,6 +32,7 @@ pub use decode::{
     decode_file_with_budget, decode_png_rgba8, downsample_2x_region, downsample_2x_rgba8, extract_padded_tile_rgba8,
     probe_image_dimensions,
 };
+pub use denoise::{DenoiseMethod, DenoiseParams, denoise_and_encode_rgba, denoise_rgba, estimate_noise_level};
 pub use edit::{
     Anchor9, EditCropRect, PadFill, PadMargins, QuickEditPipeline, ResampleFilter, ResizeFitMode,
     apply_quick_edit_and_encode, apply_quick_edit_rgba, clamp_crop_rect, compute_fit_pad_rect,
