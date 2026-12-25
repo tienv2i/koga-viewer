@@ -543,6 +543,24 @@ pub fn themed_panel<'a, Message: 'a>(
     container(content).padding(10).width(Length::Fill).style(move |_| tokens.panel_style()).into()
 }
 
+/// WidgetCard frame for grouped sidebar settings. The title stays inside the
+/// continuous outline and the body is separated by one token hairline.
+pub fn widget_card<'a, Message: 'a>(
+    tokens: ThemeTokens,
+    title: String,
+    body: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let header = container(text(title).size(tokens.raw.font_size_sm).color(tokens.text).wrapping(text::Wrapping::None))
+        .padding([8, 10])
+        .width(Length::Fill);
+    let divider = divider::<Message>(tokens);
+    let content = container(body).padding([10, 10]).width(Length::Fill);
+    container(column![header, divider, content].width(Length::Fill))
+        .width(Length::Fill)
+        .style(move |_| tokens.panel_style())
+        .into()
+}
+
 /// Renders a resizable right-hand docked sidebar with a draggable left resize border,
 /// title header + hide button, top dropdown tool selector, scrollable body, and optional sticky footer.
 #[allow(clippy::too_many_arguments)]

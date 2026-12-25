@@ -8,6 +8,7 @@ use photon_image_viewer_engine::{
 };
 use photon_image_viewer_ui_iced_kit::kit::{
     divider, right_tool_sidebar, segmented_group, themed_panel, themed_pick_list, toggle_control, toolbar_icon_button,
+    widget_card,
 };
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     SizeFormLabels, SizePresetOption, anchor_grid_3x3, color_picker_panel, compact_icon_label_button,
@@ -282,7 +283,13 @@ fn transform_tab_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
     .spacing(4)
     .width(Length::Fill);
 
-    column![rotate_header, rotate_row, divider(tokens), flip_header, flip_row].spacing(8).width(Length::Fill).into()
+    column![
+        widget_card(tokens, snap.ui.tr("viewer.edit.rotate"), column![rotate_header, rotate_row].spacing(8)),
+        widget_card(tokens, snap.ui.tr("viewer.edit.flip"), column![flip_header, flip_row].spacing(8)),
+    ]
+    .spacing(8)
+    .width(Length::Fill)
+    .into()
 }
 
 fn crop_tab_view<'a>(
@@ -309,7 +316,7 @@ fn crop_tab_view<'a>(
         enabled,
         |ev| UiMessage::QuickEdit(QuickEditMsg::CropForm(ev)),
     );
-    column![header, form].spacing(8).width(Length::Fill).into()
+    widget_card(tokens, snap.ui.tr("viewer.edit.tab.crop"), column![header, form].spacing(8)).into()
 }
 
 fn resize_tab_view<'a>(
@@ -398,7 +405,7 @@ fn resize_tab_view<'a>(
         .width(Length::Fill),
     );
 
-    col.into()
+    widget_card(tokens, snap.ui.tr("viewer.edit.tab.resize"), col).into()
 }
 
 fn padding_options_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
@@ -510,7 +517,7 @@ fn padding_options_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: 
         ));
     }
 
-    col.into()
+    widget_card(tokens, snap.ui.tr("viewer.edit.padding"), col).into()
 }
 
 fn quick_edit_footer<'a>(

@@ -6,6 +6,7 @@ use photon_image_viewer_codecs::{
 };
 use photon_image_viewer_engine_core::registry::parse_params;
 use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
+#[cfg(test)]
 use photon_image_viewer_engine_ui::UiState;
 use serde::Deserialize;
 use serde_json::{Value, json};
