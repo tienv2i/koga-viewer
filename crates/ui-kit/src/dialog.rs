@@ -294,8 +294,8 @@ mod tests {
                 "toggle fields should sit inline with label"
             );
             assert!(
-                model.fields.iter().any(|f| f.key == "anti_aliasing" && f.label == "Khử răng cưa" && f.is_inline_row()),
-                "anti_aliasing toggle should be localized and inline"
+                model.fields.iter().any(|f| f.key == "preview_filter" && f.label == "Bộ lọc xem & thu phóng"),
+                "preview_filter select should be localized"
             );
             assert!(model.show_live_preview);
             assert!(model.live_preview);

@@ -19,7 +19,7 @@ use koga_viewer_engine_core::registry::{CommandSpec, Install, Table, always_enab
 use koga_viewer_engine_core::{EngineError, Result, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-pub use settings::{AppSettings, SettingsSlot, StartupWindowFit, attach_storage};
+pub use settings::{AppSettings, PreviewFilter, SettingsSlot, StartupWindowFit, attach_storage};
 pub use tokens::{DesignTokens, Rgba8};
 
 /// Theme mode shared across all synchronized GUI windows.
@@ -566,6 +566,8 @@ pub struct UiState {
     pub show_status_bar: bool,
     #[serde(default = "default_true_flag")]
     pub anti_aliasing: bool,
+    #[serde(default)]
+    pub preview_filter: PreviewFilter,
     pub revision: u64,
     next_id: u64,
 }
@@ -596,6 +598,7 @@ impl Default for UiState {
             show_viewer_controls: true,
             show_status_bar: false,
             anti_aliasing: true,
+            preview_filter: PreviewFilter::Auto,
             revision: 1,
             next_id: 2,
         };

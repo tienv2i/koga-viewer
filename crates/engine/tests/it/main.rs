@@ -268,6 +268,7 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     assert!(session.slot::<UiState>()?.show_viewer_controls);
     assert!(!session.slot::<UiState>()?.show_status_bar);
     assert!(session.slot::<UiState>()?.anti_aliasing);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Auto);
 
     let _ =
         session.execute(CommandInvocation::new("ui.control.trigger", json!({ "control_id": "viewer.settings" })))?;
@@ -281,14 +282,17 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     ))?;
     let _ = session
         .execute(CommandInvocation::new("ui.dialog.setField", json!({ "field": "show_status_bar", "value": true })))?;
-    let _ = session
-        .execute(CommandInvocation::new("ui.dialog.setField", json!({ "field": "anti_aliasing", "value": false })))?;
+    let _ = session.execute(CommandInvocation::new(
+        "ui.dialog.setField",
+        json!({ "field": "preview_filter", "value": "nearest" }),
+    ))?;
 
     // Live preview applied immediately without confirm
     assert!(session.slot::<UiState>()?.auto_hide_toolbar);
     assert!(!session.slot::<UiState>()?.show_viewer_controls);
     assert!(session.slot::<UiState>()?.show_status_bar);
     assert!(!session.slot::<UiState>()?.anti_aliasing);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Nearest);
 
     // Cancel rolls chrome and rendering flags back
     let _ = session.execute(CommandInvocation::new("ui.dialog.cancel", json!({})))?;
@@ -296,19 +300,32 @@ fn settings_toggles_chrome_visibility() -> Result<(), Box<dyn std::error::Error>
     assert!(session.slot::<UiState>()?.show_viewer_controls);
     assert!(!session.slot::<UiState>()?.show_status_bar);
     assert!(session.slot::<UiState>()?.anti_aliasing);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Auto);
 
-    // Confirm persists anti_aliasing=false to disk, and toggle command flips it back to true
+    // Confirm persists preview_filter=nearest to disk, and legacy toggle command flips it back to bilinear
     let _ =
         session.execute(CommandInvocation::new("ui.control.trigger", json!({ "control_id": "viewer.settings" })))?;
-    let _ = session
-        .execute(CommandInvocation::new("ui.dialog.setField", json!({ "field": "anti_aliasing", "value": false })))?;
+    let _ = session.execute(CommandInvocation::new(
+        "ui.dialog.setField",
+        json!({ "field": "preview_filter", "value": "nearest" }),
+    ))?;
     let _ = session.execute(CommandInvocation::new("ui.dialog.pressButton", json!({ "button_id": "confirm" })))?;
     assert!(!session.slot::<UiState>()?.anti_aliasing);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Nearest);
     assert!(!AppSettings::load_from(&cfg_path).anti_aliasing);
+    assert_eq!(
+        AppSettings::load_from(&cfg_path).effective_preview_filter(),
+        koga_viewer_engine::PreviewFilter::Nearest
+    );
 
     let _ = session.execute(CommandInvocation::new("settings.antiAliasing.toggle", json!({})))?;
     assert!(session.slot::<UiState>()?.anti_aliasing);
+    assert_eq!(session.slot::<UiState>()?.preview_filter, koga_viewer_engine::PreviewFilter::Bilinear);
     assert!(AppSettings::load_from(&cfg_path).anti_aliasing);
+    assert_eq!(
+        AppSettings::load_from(&cfg_path).effective_preview_filter(),
+        koga_viewer_engine::PreviewFilter::Bilinear
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())

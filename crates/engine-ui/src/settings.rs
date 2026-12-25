@@ -45,6 +45,57 @@ impl StartupWindowFit {
     }
 }
 
+/// Sampling filter used when previewing and zooming images on the canvas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewFilter {
+    /// Smooth sampling when zoomed out / normal, crisp pixel sampling at `>= 400%` zoom.
+    #[default]
+    Auto,
+    /// Smooth bilinear interpolation at all zoom levels.
+    Bilinear,
+    /// Crisp nearest-neighbor sampling at all zoom levels.
+    Nearest,
+}
+
+impl PreviewFilter {
+    pub const ALL: &'static [Self] = &[Self::Auto, Self::Bilinear, Self::Nearest];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Bilinear => "bilinear",
+            Self::Nearest => "nearest",
+        }
+    }
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Auto => "ui.settings.preview_filter.auto",
+            Self::Bilinear => "ui.settings.preview_filter.bilinear",
+            Self::Nearest => "ui.settings.preview_filter.nearest",
+        }
+    }
+
+    pub fn from_id(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "auto" => Some(Self::Auto),
+            "bilinear" | "linear" | "smooth" => Some(Self::Bilinear),
+            "nearest" | "crisp" | "pixel" => Some(Self::Nearest),
+            _ => None,
+        }
+    }
+
+    /// Resolves whether basic linear filtering (`true`) or nearest-neighbor (`false`) should be used for `zoom`.
+    pub fn use_linear(self, zoom: f32) -> bool {
+        match self {
+            Self::Auto => !zoom.is_finite() || zoom < 4.0,
+            Self::Bilinear => true,
+            Self::Nearest => false,
+        }
+    }
+}
+
 const fn default_true() -> bool {
     true
 }
@@ -68,6 +119,15 @@ pub struct AppSettings {
     pub show_status_bar: bool,
     #[serde(default = "default_true")]
     pub anti_aliasing: bool,
+    #[serde(default)]
+    pub preview_filter: Option<PreviewFilter>,
+}
+
+impl AppSettings {
+    /// Resolves the active [`PreviewFilter`], falling back to legacy `anti_aliasing` when unset.
+    pub fn effective_preview_filter(&self) -> PreviewFilter {
+        self.preview_filter.unwrap_or(if self.anti_aliasing { PreviewFilter::Bilinear } else { PreviewFilter::Nearest })
+    }
 }
 
 impl Default for AppSettings {
@@ -81,6 +141,7 @@ impl Default for AppSettings {
             show_viewer_controls: true,
             show_status_bar: false,
             anti_aliasing: true,
+            preview_filter: Some(PreviewFilter::Auto),
         }
     }
 }
@@ -161,6 +222,7 @@ pub fn attach_storage(session: &mut Session, path: Option<PathBuf>) -> Result<()
         ui.show_viewer_controls = loaded.show_viewer_controls;
         ui.show_status_bar = loaded.show_status_bar;
         ui.anti_aliasing = loaded.anti_aliasing;
+        ui.preview_filter = loaded.effective_preview_filter();
         ui.bump_revision();
     }
     Ok(())
@@ -214,7 +276,8 @@ pub fn settings_table() -> Table {
                         "auto_hide_toolbar": { "type": "boolean" },
                         "show_viewer_controls": { "type": "boolean" },
                         "show_status_bar": { "type": "boolean" },
-                        "anti_aliasing": { "type": "boolean" }
+                        "anti_aliasing": { "type": "boolean" },
+                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest"] }
                     }
                 }),
                 enabled: always_enabled,
@@ -238,7 +301,8 @@ pub fn settings_table() -> Table {
                         "auto_hide_toolbar": { "type": "boolean" },
                         "show_viewer_controls": { "type": "boolean" },
                         "show_status_bar": { "type": "boolean" },
-                        "anti_aliasing": { "type": "boolean" }
+                        "anti_aliasing": { "type": "boolean" },
+                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest"] }
                     }
                 }),
                 enabled: always_enabled,
@@ -512,7 +576,18 @@ fn build_settings_dialog_schema(
         appearance_field_specs(settings, defaults, tr, &mut fields, &mut reset_fields);
     field_specs.extend(appearance_specs);
 
+    let preview_filter_choices = PreviewFilter::ALL
+        .iter()
+        .map(|f| DialogChoice { value: f.as_str().to_string(), label: f.label_key().to_string() })
+        .collect();
     field_specs.extend([
+        DialogFieldSpec {
+            key: "preview_filter".to_string(),
+            label: "Preview & Zoom Filter".to_string(),
+            label_key: Some("ui.settings.preview_filter".to_string()),
+            kind: DialogFieldKind::LocalizedSelect { options: preview_filter_choices },
+            disabled: false,
+        },
         DialogFieldSpec {
             key: "auto_hide_toolbar".to_string(),
             label: "Auto-hide Toolbars".to_string(),
@@ -534,28 +609,21 @@ fn build_settings_dialog_schema(
             kind: DialogFieldKind::Toggle,
             disabled: false,
         },
-        DialogFieldSpec {
-            key: "anti_aliasing".to_string(),
-            label: "Anti-Aliasing".to_string(),
-            label_key: Some("ui.settings.anti_aliasing".to_string()),
-            kind: DialogFieldKind::Toggle,
-            disabled: false,
-        },
     ]);
     general_keys.extend([
+        "preview_filter".to_string(),
         "auto_hide_toolbar".to_string(),
         "show_viewer_controls".to_string(),
         "show_status_bar".to_string(),
-        "anti_aliasing".to_string(),
     ]);
+    fields.insert("preview_filter".to_string(), json!(settings.effective_preview_filter().as_str()));
     fields.insert("auto_hide_toolbar".to_string(), json!(settings.auto_hide_toolbar));
     fields.insert("show_viewer_controls".to_string(), json!(settings.show_viewer_controls));
     fields.insert("show_status_bar".to_string(), json!(settings.show_status_bar));
-    fields.insert("anti_aliasing".to_string(), json!(settings.anti_aliasing));
+    reset_fields.insert("preview_filter".to_string(), json!(defaults.effective_preview_filter().as_str()));
     reset_fields.insert("auto_hide_toolbar".to_string(), json!(defaults.auto_hide_toolbar));
     reset_fields.insert("show_viewer_controls".to_string(), json!(defaults.show_viewer_controls));
     reset_fields.insert("show_status_bar".to_string(), json!(defaults.show_status_bar));
-    reset_fields.insert("anti_aliasing".to_string(), json!(defaults.anti_aliasing));
 
     field_specs.push(DialogFieldSpec {
         key: "debug_ime_input".to_string(),
@@ -579,7 +647,23 @@ fn snapshot_settings(slot: &SettingsSlot, ui: &UiState) -> AppSettings {
     settings.show_viewer_controls = ui.show_viewer_controls;
     settings.show_status_bar = ui.show_status_bar;
     settings.anti_aliasing = ui.anti_aliasing;
+    settings.preview_filter = Some(ui.preview_filter);
     settings
+}
+
+fn apply_filter_params(ui: &mut UiState, preview_filter: Option<&str>, anti_aliasing: Option<bool>) -> Result<()> {
+    if let Some(raw) = preview_filter {
+        let parsed = PreviewFilter::from_id(raw).ok_or_else(|| EngineError::InvalidParams {
+            command: "settings.apply".to_string(),
+            message: format!("unknown preview_filter `{raw}`"),
+        })?;
+        ui.preview_filter = parsed;
+        ui.anti_aliasing = parsed != PreviewFilter::Nearest;
+    } else if let Some(v) = anti_aliasing {
+        ui.anti_aliasing = v;
+        ui.preview_filter = if v { PreviewFilter::Bilinear } else { PreviewFilter::Nearest };
+    }
+    Ok(())
 }
 
 fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
@@ -596,6 +680,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         show_viewer_controls: Option<bool>,
         show_status_bar: Option<bool>,
         anti_aliasing: Option<bool>,
+        preview_filter: Option<String>,
     }
     let p: P = parse_params("settings.apply", params)?;
 
@@ -608,7 +693,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         None => prev_startup_fit,
     };
 
-    let (next_theme, next_appearance, next_locale, auto_hide_tb, show_vc, show_sb, anti_aliasing) = {
+    let (next_theme, next_appearance, next_locale, auto_hide_tb, show_vc, show_sb, anti_aliasing, preview_filter) = {
         let ui = s.slot_mut::<UiState>()?;
         if let Some(t) = p.theme {
             ui.theme = t;
@@ -637,9 +722,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         if let Some(v) = p.show_status_bar {
             ui.show_status_bar = v;
         }
-        if let Some(v) = p.anti_aliasing {
-            ui.anti_aliasing = v;
-        }
+        apply_filter_params(ui, p.preview_filter.as_deref(), p.anti_aliasing)?;
         ui.bump_revision();
         (
             ui.theme,
@@ -649,6 +732,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
             ui.show_viewer_controls,
             ui.show_status_bar,
             ui.anti_aliasing,
+            ui.preview_filter,
         )
     };
 
@@ -662,6 +746,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         slot.settings.show_viewer_controls = show_vc;
         slot.settings.show_status_bar = show_sb;
         slot.settings.anti_aliasing = anti_aliasing;
+        slot.settings.preview_filter = Some(preview_filter);
     }
     persist_if_attached(s)?;
 
@@ -687,6 +772,7 @@ fn cmd_settings_preview(s: &mut Session, params: &Value) -> Result<Value> {
         show_viewer_controls: Option<bool>,
         show_status_bar: Option<bool>,
         anti_aliasing: Option<bool>,
+        preview_filter: Option<String>,
     }
     let p: P = parse_params("settings.preview", params)?;
     let ui = s.slot_mut::<UiState>()?;
@@ -717,8 +803,14 @@ fn cmd_settings_preview(s: &mut Session, params: &Value) -> Result<Value> {
     if let Some(v) = p.show_status_bar {
         ui.show_status_bar = v;
     }
-    if let Some(v) = p.anti_aliasing {
+    if let Some(raw) = p.preview_filter.as_deref() {
+        if let Some(parsed) = PreviewFilter::from_id(raw) {
+            ui.preview_filter = parsed;
+            ui.anti_aliasing = parsed != PreviewFilter::Nearest;
+        }
+    } else if let Some(v) = p.anti_aliasing {
         ui.anti_aliasing = v;
+        ui.preview_filter = if v { PreviewFilter::Bilinear } else { PreviewFilter::Nearest };
     }
     ui.bump_revision();
     Ok(json!({ "theme": ui.theme, "locale": ui.locale, "revision": ui.revision }))
@@ -734,6 +826,7 @@ fn cmd_settings_cancel(s: &mut Session, _: &Value) -> Result<Value> {
     ui.show_viewer_controls = saved.show_viewer_controls;
     ui.show_status_bar = saved.show_status_bar;
     ui.anti_aliasing = saved.anti_aliasing;
+    ui.preview_filter = saved.effective_preview_filter();
     ui.bump_revision();
     Ok(json!({ "restored": true, "theme": ui.theme, "locale": ui.locale }))
 }
@@ -754,18 +847,20 @@ fn cmd_toggle_auto_hide_toolbar(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 fn cmd_toggle_anti_aliasing(s: &mut Session, _: &Value) -> Result<Value> {
-    let next = {
+    let (next, filter) = {
         let ui = s.slot_mut::<UiState>()?;
         ui.anti_aliasing = !ui.anti_aliasing;
+        ui.preview_filter = if ui.anti_aliasing { PreviewFilter::Bilinear } else { PreviewFilter::Nearest };
         ui.bump_revision();
-        ui.anti_aliasing
+        (ui.anti_aliasing, ui.preview_filter)
     };
     {
         let slot = s.slot_mut::<SettingsSlot>()?;
         slot.settings.anti_aliasing = next;
+        slot.settings.preview_filter = Some(filter);
     }
     let _ = persist_if_attached(s);
-    Ok(json!({ "anti_aliasing": next }))
+    Ok(json!({ "anti_aliasing": next, "preview_filter": filter.as_str() }))
 }
 
 #[cfg(test)]
@@ -791,12 +886,20 @@ mod tests {
             show_viewer_controls: true,
             show_status_bar: false,
             anti_aliasing: false,
+            preview_filter: Some(PreviewFilter::Nearest),
         };
         cfg.save_to(&path)?;
         let loaded = AppSettings::load_from(&path);
         assert_eq!(loaded, cfg);
         assert!(!AppSettings::default().show_status_bar);
         assert!(AppSettings::default().anti_aliasing);
+        assert_eq!(AppSettings::default().effective_preview_filter(), PreviewFilter::Auto);
+
+        // Legacy settings.json without `preview_filter` derives from `anti_aliasing`.
+        let legacy: AppSettings = serde_json::from_str(r#"{"anti_aliasing":false}"#)?;
+        assert_eq!(legacy.effective_preview_filter(), PreviewFilter::Nearest);
+        let legacy_on: AppSettings = serde_json::from_str(r#"{"anti_aliasing":true}"#)?;
+        assert_eq!(legacy_on.effective_preview_filter(), PreviewFilter::Bilinear);
 
         let _ = fs::remove_dir_all(&dir);
         Ok(())

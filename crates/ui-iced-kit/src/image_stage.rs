@@ -10,6 +10,7 @@ use iced::advanced::renderer::{self, Renderer as CoreRenderer};
 use iced::advanced::widget::tree::Tree;
 use iced::advanced::{Clipboard, Shell, Widget};
 use iced::{Element, Length, Point, Radians, Rectangle, Size, Theme, mouse};
+use koga_viewer_engine_ui::PreviewFilter;
 
 #[derive(Clone)]
 pub struct TileQuad {
@@ -26,13 +27,14 @@ pub struct ImageStage {
     pub draw_h: f32,
     pub pan: [f32; 2],
     pub rad: f32,
+    pub zoom: f32,
     pub tiles: Vec<TileQuad>,
-    pub anti_aliasing: bool,
+    pub preview_filter: PreviewFilter,
 }
 
-/// Resolves GPU texture sampling filter from the user's anti-aliasing preference.
-pub const fn filter_method(anti_aliasing: bool) -> image::FilterMethod {
-    if anti_aliasing { image::FilterMethod::Linear } else { image::FilterMethod::Nearest }
+/// Resolves GPU texture sampling filter from the user's [`PreviewFilter`] and active zoom.
+pub fn filter_method(preview_filter: PreviewFilter, zoom: f32) -> image::FilterMethod {
+    if preview_filter.use_linear(zoom) { image::FilterMethod::Linear } else { image::FilterMethod::Nearest }
 }
 
 impl ImageStage {
@@ -45,7 +47,8 @@ impl ImageStage {
     ) where
         Renderer: ImageRenderer<Handle = Handle> + CoreRenderer,
     {
-        let filter = filter_method(self.anti_aliasing);
+        let filter = filter_method(self.preview_filter, self.zoom);
+        let snap = self.rad == 0.0;
         renderer.draw_image(
             RenderImage {
                 handle: self.overview.clone(),
@@ -53,7 +56,7 @@ impl ImageStage {
                 filter_method: filter,
                 rotation: Radians(self.rad),
                 opacity: 1.0,
-                snap: true,
+                snap,
             },
             ov_bounds,
             clip,
@@ -77,7 +80,7 @@ impl ImageStage {
                     filter_method: filter,
                     rotation: Radians(self.rad),
                     opacity: 1.0,
-                    snap: true,
+                    snap,
                 },
                 tb,
                 clip,
@@ -145,8 +148,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filter_method_maps_anti_aliasing_flag() {
-        assert_eq!(filter_method(true), image::FilterMethod::Linear);
-        assert_eq!(filter_method(false), image::FilterMethod::Nearest);
+    fn filter_method_maps_preview_filter_and_zoom() {
+        assert_eq!(filter_method(PreviewFilter::Bilinear, 8.0), image::FilterMethod::Linear);
+        assert_eq!(filter_method(PreviewFilter::Nearest, 0.5), image::FilterMethod::Nearest);
+        assert_eq!(filter_method(PreviewFilter::Auto, 1.0), image::FilterMethod::Linear);
+        assert_eq!(filter_method(PreviewFilter::Auto, 4.0), image::FilterMethod::Nearest);
     }
 }

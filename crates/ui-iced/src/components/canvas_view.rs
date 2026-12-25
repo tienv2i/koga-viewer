@@ -128,8 +128,9 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             draw_h,
             pan: snap.viewer.pan,
             rad: snap.viewer.rotation_deg.to_radians(),
+            zoom,
             tiles: Vec::new(),
-            anti_aliasing: snap.ui.anti_aliasing,
+            preview_filter: snap.ui.preview_filter,
         }
         .into();
         return container(stage)
@@ -159,8 +160,9 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             draw_h,
             pan: snap.viewer.pan,
             rad: snap.viewer.rotation_deg.to_radians(),
+            zoom,
             tiles: Vec::new(),
-            anti_aliasing: snap.ui.anti_aliasing,
+            preview_filter: snap.ui.preview_filter,
         }
         .into();
         return container(stage)
@@ -210,8 +212,9 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         draw_h,
         pan: snap.viewer.pan,
         rad,
+        zoom,
         tiles,
-        anti_aliasing: snap.ui.anti_aliasing,
+        preview_filter: snap.ui.preview_filter,
     }
     .into();
 

@@ -15,7 +15,7 @@ pub use koga_viewer_engine_core::{
 pub use koga_viewer_engine_ui::{
     AppSettings, ButtonVariant, ControlSpec, ControlStatus, DIALOG_TAB_FIELD_KEY, DebugScreenshotReport,
     DebugScreenshotRequest, DesignTokens, DialogButton, DialogButtonSlot, DialogFieldKind, DialogFieldSpec,
-    DialogState, DialogTabSpec, I18nCatalog, IconId, Locale, LogicalWindow, Notice, Rgba8, SettingsSlot,
+    DialogState, DialogTabSpec, I18nCatalog, IconId, Locale, LogicalWindow, Notice, PreviewFilter, Rgba8, SettingsSlot,
     StartupWindowFit, UiAppearance, UiFontFamily, UiFontSize, UiIconSize, UiScalePreference, UiState, UiThemeMode,
     attach_storage,
 };
