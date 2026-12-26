@@ -23,7 +23,7 @@ pub use photon_image_viewer_ui_kit::{
 };
 use serde_json::Value;
 
-pub use image_stage::{ImageStage, TileQuad};
+pub use image_stage::{ImageStage, MultiPageStage, PageQuad, TileQuad};
 pub use overlay_tooltip::overlay_safe_tooltip;
 pub use pill::{action_icon_button, floating_pill_bar, vector_icon_widget};
 pub use shader_stage::{ShaderImageStage, uses_shader_filter, uses_shader_stage};

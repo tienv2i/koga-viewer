@@ -10,14 +10,16 @@ use photon_image_viewer_engine::{
     AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ColorAdjustParams, ColorAdjustPreset,
     ColorAdjustState, ControlStatus, DebugLogEntry, DenoiseMethodKind, DenoiseState, EditAnchor9, EditFitMode,
     EditResampleFilter, ExtraToolKind, GeminiCornerKind, GeminiDetectionReport, GeminiModeKind, GeminiSizeKind,
-    GeminiWatermarkState, QuickEditState, QuickEditTab, RembgModelKind, Session, UiState, ViewerState,
-    WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind, WatermarkState,
+    GeminiWatermarkState, ManhwaFitMode, QuickEditState, QuickEditTab, RembgModelKind, Session, UiState, ViewMode,
+    ViewerState, WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind, WatermarkState,
 };
 use photon_image_viewer_system_dialog::SystemDialogResult;
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
 use photon_image_viewer_ui_iced_kit::{ControlLookup, KitEvent};
 use photon_image_viewer_ui_kit::{CropDragHandle, ShortcutAction, SizeFormState};
 use serde_json::Value;
+
+use crate::reading_controller::ReadingViewData;
 
 pub type TileKey = (u64, u8, u32, u32);
 pub type TileEntry = (u32, u32, Handle);
@@ -86,6 +88,9 @@ pub struct UiSnapshot {
     pub wm_draft_feather: u8,
     pub wm_draft_sensitivity: u8,
     pub collapsed_cards: BTreeSet<String>,
+    pub reading: ReadingViewData,
+    pub view_mode_popover_open: bool,
+    pub translate_overlay_open: bool,
     pub image_handle: Option<Handle>,
     pub tile_handles: TileHandleMap,
     pub thumb_handles: ThumbHandleMap,
@@ -163,6 +168,9 @@ impl Default for UiSnapshot {
             wm_draft_feather: 4,
             wm_draft_sensitivity: 55,
             collapsed_cards: BTreeSet::new(),
+            reading: ReadingViewData::default(),
+            view_mode_popover_open: false,
+            translate_overlay_open: false,
             image_handle: None,
             tile_handles: BTreeMap::new(),
             thumb_handles: BTreeMap::new(),
@@ -288,6 +296,9 @@ impl UiSnapshot {
             wm_lama_downloaded: false,
             wm_lama_downloading: false,
             wm_error: None,
+            reading: ReadingViewData::default(),
+            view_mode_popover_open: false,
+            translate_overlay_open: false,
             image_handle,
             tile_handles,
             thumb_handles,
@@ -578,10 +589,23 @@ pub enum ColorAdjustMsg {
     SaveOverwrite,
 }
 
+#[derive(Debug, Clone)]
+pub enum ViewModeMsg {
+    TogglePopover,
+    ClosePopover,
+    SetMode(ViewMode),
+    SetRtl(bool),
+    SetCoverSeparate(bool),
+    SetPageGap(u16),
+    SetManhwaFit(ManhwaFitMode),
+}
+
 /// Messages produced by pure UI components and runtime subscriptions.
 #[derive(Debug, Clone)]
 pub enum UiMessage {
     ToggleWidgetCard(String),
+    ViewMode(ViewModeMsg),
+    ToggleTranslateOverlay,
     Kit(KitEvent),
     QuickEdit(QuickEditMsg),
     Denoise(DenoiseMsg),

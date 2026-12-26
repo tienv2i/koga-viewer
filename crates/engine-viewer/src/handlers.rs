@@ -196,6 +196,14 @@ pub fn viewer_table() -> Table {
     })
 }
 
+fn single_view_mode(s: &Session) -> std::result::Result<(), String> {
+    if s.slot::<ViewerState>().is_ok_and(|v| v.view_mode == crate::view_mode::ViewMode::Single) {
+        Ok(())
+    } else {
+        Err("editing is only available in single-page view mode".to_string())
+    }
+}
+
 fn has_image(s: &Session) -> std::result::Result<(), String> {
     match s.slot::<ViewerState>() {
         Ok(v) if v.image.is_some() => Ok(()),
@@ -603,7 +611,7 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
             label: "Extra Tools",
             summary: "Toggle right-hand Extra Tools sidebar visibility",
             params_schema: json!({ "type": "object", "properties": { "force": { "type": "boolean" } } }),
-            enabled: always_enabled,
+            enabled: single_view_mode,
             run: crate::extra_tools::cmd_extra_tools_toggle,
             journal: true,
             undoable: false,
@@ -632,7 +640,7 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
                     "force": { "type": "boolean" }
                 }
             }),
-            enabled: always_enabled,
+            enabled: single_view_mode,
             run: crate::extra_tools::cmd_extra_tools_select,
             journal: true,
             undoable: false,

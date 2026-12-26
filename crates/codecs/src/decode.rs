@@ -281,7 +281,7 @@ pub fn decode_dynamic_image_from_path(path: &Path) -> Result<(String, DynamicIma
     Ok((mime.to_string(), img))
 }
 
-fn decode_dynamic_image_with_mime(path: &Path, mime: &str) -> Result<DynamicImage> {
+pub(crate) fn decode_dynamic_image_with_mime(path: &Path, mime: &str) -> Result<DynamicImage> {
     match mime {
         "image/icns" | "image/x-icns" => {
             let bytes =

@@ -14,6 +14,8 @@ pub mod gemini_dewatermark;
 pub mod icns;
 pub mod jp2;
 pub mod mime;
+pub mod page_cache;
+pub mod probe;
 pub mod stream;
 pub mod thumbnail;
 pub mod watermark_onnx;
@@ -52,6 +54,8 @@ pub use gemini_dewatermark::{
 pub use icns::decode_icns_from_bytes;
 pub use jp2::{decode_jp2_from_bytes, decode_jp2_overview_from_path, probe_jp2_dimensions};
 pub use mime::{SUPPORTED_IMAGE_MIME_TYPES, detect_mime_type, mime_from_extension};
+pub use page_cache::{DecodedPageEvent, PageDecodeCoordinator, ProbedDimEvent};
+pub use probe::{decode_page_rgba8, parse_isobmff_dimensions, probe_fast_dimensions};
 pub use stream::{OverviewAccumulator, stream_file_overview};
 pub use thumbnail::{LoadedThumbnail, ThumbEvent, ThumbnailCoordinator, decode_thumbnail_rgba8};
 pub use watermark_onnx::{

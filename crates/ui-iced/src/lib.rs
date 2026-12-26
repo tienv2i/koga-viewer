@@ -6,6 +6,7 @@ pub mod components;
 mod denoise_controller;
 mod preview_worker;
 mod quick_edit_controller;
+pub mod reading_controller;
 pub mod snapshot;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -51,8 +52,9 @@ use crate::ai_tools_controller::{AiSaveTarget, AiToolAction, AiToolsController};
 use crate::color_adjust_controller::{ColorAdjustAction, ColorAdjustController};
 use crate::denoise_controller::{DenoiseAction, DenoiseController};
 use crate::quick_edit_controller::{QuickEditAction, QuickEditController};
+use crate::reading_controller::ReadingController;
 use crate::snapshot::{
-    BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot, WatermarkMsg,
+    BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot, ViewModeMsg, WatermarkMsg,
 };
 
 const MAX_ICED_CACHED_TILES: usize = 64;
@@ -168,6 +170,9 @@ struct GuiApp {
     denoise: DenoiseController,
     color_adjust: ColorAdjustController,
     ai_tools: AiToolsController,
+    reading: ReadingController,
+    view_mode_popover_open: bool,
+    translate_overlay_open: bool,
     last_dialog_id: Option<u64>,
     system_dialogs: SystemDialogManager,
     system_clipboard: SystemClipboard,
@@ -252,7 +257,10 @@ impl GuiApp {
             quick_edit: QuickEditController::default(),
             denoise: DenoiseController::new(Arc::clone(&wake_fn)),
             color_adjust: ColorAdjustController::default(),
-            ai_tools: AiToolsController::new(wake_fn),
+            ai_tools: AiToolsController::new(Arc::clone(&wake_fn)),
+            reading: ReadingController::new(wake_fn),
+            view_mode_popover_open: false,
+            translate_overlay_open: false,
             last_dialog_id,
             system_dialogs: SystemDialogManager::new(),
             system_clipboard: SystemClipboard::new(),
@@ -347,6 +355,15 @@ impl GuiApp {
             UiMessage::RpcWakeReady(tx) => self.start_control_server(tx),
             UiMessage::EngineUpdated(_) => self.sync_from_engine(),
             UiMessage::ToggleWidgetCard(id) => self.handle_toggle_widget_card(id, locked),
+            UiMessage::ViewMode(msg) => self.handle_view_mode_message(msg, locked),
+            UiMessage::ToggleTranslateOverlay => {
+                if !locked && self.snapshot.ui.ocr_translate_enabled && self.snapshot.viewer.image.is_some() {
+                    self.dismiss_menus();
+                    self.translate_overlay_open = !self.translate_overlay_open;
+                    self.snapshot.translate_overlay_open = self.translate_overlay_open;
+                }
+                Task::none()
+            }
             UiMessage::Kit(ev) => self.handle_kit_event(ev, locked),
             UiMessage::QuickEdit(msg) => {
                 if locked {
@@ -607,7 +624,7 @@ impl GuiApp {
     fn handle_shortcut(&mut self, action: ShortcutAction, repeat: bool, locked: bool) -> Task<UiMessage> {
         match action {
             ShortcutAction::DismissOverlayOrFullscreen if !repeat => {
-                if self.context_menu.is_some() || self.app_menu_open {
+                if self.context_menu.is_some() || self.app_menu_open || self.view_mode_popover_open {
                     self.dismiss_menus();
                     Task::none()
                 } else if let Some(dlg) = self.snapshot.ui.dialogs.last() {
@@ -634,6 +651,9 @@ impl GuiApp {
                     return Task::none();
                 }
                 self.dismiss_menus();
+                if let Some(task) = self.maybe_intercept_reading_command(control_id.as_ref(), command_id.as_ref()) {
+                    return task;
+                }
                 let mut tasks = Vec::new();
                 if command_id == "viewer.copyPath"
                     && let Some(img) = &self.snapshot.viewer.image
@@ -690,6 +710,78 @@ impl GuiApp {
                 }
                 Task::none()
             }
+        }
+    }
+
+    fn maybe_intercept_reading_command(&mut self, control_id: &str, command_id: &str) -> Option<Task<UiMessage>> {
+        match self.snapshot.viewer.view_mode {
+            photon_image_viewer_engine::ViewMode::DualSpread
+                if matches!(command_id, "viewer.nav.next" | "viewer.nav.prev") =>
+            {
+                let delta = if command_id == "viewer.nav.next" { 1 } else { -1 };
+                let index = self.reading.step_dual_index(&self.snapshot, delta)?;
+                Some(self.dispatch_gui(
+                    "win:1".to_string(),
+                    control_id.to_string(),
+                    CommandInvocation::new("viewer.nav.select", json!({ "index": index })),
+                ))
+            }
+            photon_image_viewer_engine::ViewMode::ManhwaScroll
+                if matches!(command_id, "viewer.zoom.in" | "viewer.zoom.out") =>
+            {
+                let [cw, ch] = self.canvas_size();
+                let bounds = Size::new(cw, ch);
+                let factor = if command_id == "viewer.zoom.in" { 1.15 } else { 1.0 / 1.15 };
+                self.reading.zoom_manhwa(factor, &self.snapshot, bounds);
+                self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+                Some(Task::none())
+            }
+            _ => None,
+        }
+    }
+
+    fn handle_view_mode_message(&mut self, msg: ViewModeMsg, locked: bool) -> Task<UiMessage> {
+        if locked {
+            return Task::none();
+        }
+        match msg {
+            ViewModeMsg::TogglePopover => {
+                let next = !self.view_mode_popover_open;
+                self.dismiss_menus();
+                self.view_mode_popover_open = next;
+                self.snapshot.view_mode_popover_open = next;
+                Task::none()
+            }
+            ViewModeMsg::ClosePopover => {
+                self.view_mode_popover_open = false;
+                self.snapshot.view_mode_popover_open = false;
+                Task::none()
+            }
+            ViewModeMsg::SetMode(mode) => self.dispatch_gui(
+                "win:1".to_string(),
+                "view_mode.set".to_string(),
+                CommandInvocation::new("viewer.viewMode.set", json!({ "mode": mode.as_str() })),
+            ),
+            ViewModeMsg::SetRtl(rtl) => self.dispatch_gui(
+                "win:1".to_string(),
+                "view_mode.rtl".to_string(),
+                CommandInvocation::new("viewer.viewMode.options", json!({ "rtl": rtl })),
+            ),
+            ViewModeMsg::SetCoverSeparate(cover) => self.dispatch_gui(
+                "win:1".to_string(),
+                "view_mode.cover".to_string(),
+                CommandInvocation::new("viewer.viewMode.options", json!({ "cover_separate": cover })),
+            ),
+            ViewModeMsg::SetPageGap(gap) => self.dispatch_gui(
+                "win:1".to_string(),
+                "view_mode.gap".to_string(),
+                CommandInvocation::new("viewer.viewMode.options", json!({ "page_gap": gap })),
+            ),
+            ViewModeMsg::SetManhwaFit(fit) => self.dispatch_gui(
+                "win:1".to_string(),
+                "view_mode.fit".to_string(),
+                CommandInvocation::new("viewer.viewMode.options", json!({ "manhwa_fit": fit.as_str() })),
+            ),
         }
     }
 
@@ -980,6 +1072,8 @@ impl GuiApp {
         self.snapshot.context_menu = None;
         self.app_menu_open = false;
         self.snapshot.app_menu_open = false;
+        self.view_mode_popover_open = false;
+        self.snapshot.view_mode_popover_open = false;
     }
 
     fn is_overlay_auto_hide(&self) -> bool {
@@ -987,7 +1081,11 @@ impl GuiApp {
     }
 
     fn is_top_bar_visible(&self) -> bool {
-        !self.is_overlay_auto_hide() || self.top_bar_hovered || self.context_menu.is_some() || self.app_menu_open
+        !self.is_overlay_auto_hide()
+            || self.top_bar_hovered
+            || self.context_menu.is_some()
+            || self.app_menu_open
+            || self.view_mode_popover_open
     }
 
     fn is_bottom_bar_visible(&self) -> bool {
@@ -1135,6 +1233,15 @@ impl GuiApp {
                     logical_id,
                     UiMessage::Kit,
                 )
+            } else if self.view_mode_popover_open {
+                let right_inset = unified_header_right_inset(&self.chrome, self.snapshot.viewer.fullscreen);
+                components::view_mode_popover::overlay(
+                    tokens,
+                    main_layout.into(),
+                    &self.snapshot,
+                    content_window_size,
+                    right_inset,
+                )
             } else {
                 main_layout.into()
             };
@@ -1188,6 +1295,16 @@ impl GuiApp {
             return Task::none();
         }
         let canvas_size = self.canvas_size();
+        if self.snapshot.viewer.view_mode == photon_image_viewer_engine::ViewMode::ManhwaScroll {
+            let bounds = Size::new(canvas_size[0], canvas_size[1]);
+            let next_idx = self.reading.scroll_manhwa(-wheel_delta * 2.2, &self.snapshot, bounds);
+            self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+            if let Some(index) = next_idx {
+                let cmd = CommandInvocation::new("viewer.nav.select", json!({ "index": index }));
+                return self.dispatch_gui("win:1".to_string(), "manhwa.scroll".to_string(), cmd);
+            }
+            return Task::none();
+        }
         let params = if let Some(pos) = self.canvas_pointer {
             json!({ "delta": wheel_delta, "canvas_size": canvas_size, "anchor": [pos.x, pos.y] })
         } else {
@@ -1357,6 +1474,13 @@ impl GuiApp {
         self.denoise.sync_into_snapshot(&mut self.snapshot);
         self.color_adjust.sync_into_snapshot(&mut self.snapshot);
         self.ai_tools.sync_into_snapshot(&mut self.snapshot);
+        let [cw, ch] = self.canvas_size();
+        self.reading.sync_into_snapshot(&mut self.snapshot, Size::new(cw, ch));
+        self.snapshot.view_mode_popover_open = self.view_mode_popover_open;
+        if !self.snapshot.ui.ocr_translate_enabled {
+            self.translate_overlay_open = false;
+        }
+        self.snapshot.translate_overlay_open = self.translate_overlay_open;
         if self.decode_ms.is_none() && self.snapshot.viewer.load_status == LoadStatus::Ready {
             self.decode_ms = Some(self.start_time.elapsed().as_secs_f64() * 1000.0);
         }
@@ -1413,6 +1537,9 @@ impl GuiApp {
                     return Task::none();
                 }
                 self.dismiss_menus();
+                if let Some(task) = self.maybe_intercept_reading_command(control_id.as_ref(), command_id.as_ref()) {
+                    return task;
+                }
                 let mut tasks = Vec::new();
                 if command_id == "viewer.copyPath"
                     && let Some(img) = &self.snapshot.viewer.image

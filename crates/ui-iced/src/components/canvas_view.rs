@@ -1,9 +1,10 @@
 use iced::widget::{center, column, container, mouse_area, responsive, row, scrollable, space, stack, text};
 use iced::{Alignment, Element, Length, Padding, Point, Rectangle, Size, mouse};
 use photon_image_viewer_engine::{
-    EDGE_NAV_ZONE_WIDTH, ExtraToolKind, IconId, LoadStatus, TILE_CONTENT_PX, choose_lod, compute_edge_nav_overlap,
+    EDGE_NAV_ZONE_WIDTH, ExtraToolKind, IconId, LoadStatus, TILE_CONTENT_PX, ViewMode, choose_lod,
+    compute_edge_nav_overlap,
 };
-use photon_image_viewer_ui_iced_kit::image_stage::{ImageStage, TileQuad};
+use photon_image_viewer_ui_iced_kit::image_stage::{ImageStage, MultiPageStage, PageQuad, TileQuad};
 use photon_image_viewer_ui_iced_kit::kit::{divider, edge_nav_pill, themed_toolbar, thumb_tile_button};
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{CropOverlay, RegionBoxOverlay};
 use photon_image_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_stage};
@@ -114,6 +115,29 @@ fn stage_element<'a>(stage: ImageStage, color_adjust: Option<[f32; 12]>) -> Elem
 }
 
 fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Size) -> Element<'a, UiMessage> {
+    if snap.viewer.view_mode != ViewMode::Single && !snap.viewer.playlist.is_empty() {
+        let pages: Vec<PageQuad> =
+            snap.reading.quads.iter().map(|q| PageQuad { rect: q.rect, handle: q.handle.clone() }).collect();
+        let zoom = if snap.viewer.view_mode == ViewMode::ManhwaScroll {
+            snap.reading.width_zoom.max(0.4)
+        } else {
+            snap.viewer.zoom
+        };
+        let stage = MultiPageStage {
+            pages,
+            placeholder_bg: tokens.surface_alt,
+            placeholder_border: tokens.border,
+            preview_filter: snap.ui.preview_filter,
+            zoom,
+        };
+        return container(stage)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .clip(true)
+            .style(move |_| tokens.canvas_style())
+            .into();
+    }
+
     let Some(img) = &snap.viewer.image else {
         return render_placeholder(tokens, snap);
     };

@@ -6,11 +6,112 @@
 
 use iced::advanced::image::{self, Handle, Image as RenderImage, Renderer as ImageRenderer};
 use iced::advanced::layout::{self, Layout, Limits, Node};
-use iced::advanced::renderer::{self, Renderer as CoreRenderer};
+use iced::advanced::renderer::{self, Quad, Renderer as CoreRenderer};
 use iced::advanced::widget::tree::Tree;
 use iced::advanced::{Clipboard, Shell, Widget};
-use iced::{Element, Length, Point, Radians, Rectangle, Size, Theme, mouse};
+use iced::{Border, Color, Element, Length, Point, Radians, Rectangle, Size, Theme, mouse};
 use photon_image_viewer_engine_ui::PreviewFilter;
+
+/// One positioned page quad rendered by [`MultiPageStage`] for Dual (Manga) or Manhwa Scroll modes.
+#[derive(Clone)]
+pub struct PageQuad {
+    pub rect: Rectangle,
+    pub handle: Option<Handle>,
+}
+
+/// Hard-clipped multi-page GPU stage for Dual Spread and virtualized Manhwa Infinite Scroll.
+pub struct MultiPageStage {
+    pub pages: Vec<PageQuad>,
+    pub placeholder_bg: Color,
+    pub placeholder_border: Color,
+    pub preview_filter: PreviewFilter,
+    pub zoom: f32,
+}
+
+impl<Message, Renderer> Widget<Message, Theme, Renderer> for MultiPageStage
+where
+    Renderer: ImageRenderer<Handle = Handle> + CoreRenderer,
+{
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, limits: &Limits) -> Node {
+        layout::atomic(limits, Length::Fill, Length::Fill)
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let bounds = layout.bounds();
+        let Some(clip) = bounds.intersection(viewport) else {
+            return;
+        };
+        let filter = filter_method(self.preview_filter, self.zoom);
+        renderer.with_layer(clip, |r| {
+            for page in &self.pages {
+                let dst = Rectangle::new(Point::new(bounds.x + page.rect.x, bounds.y + page.rect.y), page.rect.size());
+                if dst.x + dst.width < clip.x
+                    || dst.x > clip.x + clip.width
+                    || dst.y + dst.height < clip.y
+                    || dst.y > clip.y + clip.height
+                {
+                    continue;
+                }
+                if let Some(handle) = &page.handle {
+                    r.draw_image(
+                        RenderImage {
+                            handle: handle.clone(),
+                            border_radius: Default::default(),
+                            filter_method: filter,
+                            rotation: Radians(0.0),
+                            opacity: 1.0,
+                            snap: true,
+                        },
+                        dst,
+                        clip,
+                    );
+                } else {
+                    r.fill_quad(
+                        Quad {
+                            bounds: dst,
+                            border: Border { color: self.placeholder_border, width: 1.0, radius: 4.0.into() },
+                            snap: true,
+                            ..Quad::default()
+                        },
+                        self.placeholder_bg,
+                    );
+                }
+            }
+        });
+    }
+
+    fn update(
+        &mut self,
+        _tree: &mut Tree,
+        _event: &iced::Event,
+        _layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        _shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+    }
+}
+
+impl<'a, Message: 'a> From<MultiPageStage> for Element<'a, Message> {
+    fn from(stage: MultiPageStage) -> Self {
+        Element::new(stage)
+    }
+}
 
 #[derive(Clone)]
 pub struct TileQuad {

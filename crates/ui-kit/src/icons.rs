@@ -144,6 +144,10 @@ pub const ALL_ICONS: &[IconId] = &[
     IconId::GradientAngle,
     IconId::GradientReflected,
     IconId::GradientDiamond,
+    IconId::ViewSingle,
+    IconId::ViewDual,
+    IconId::ViewManhwa,
+    IconId::Translate,
 ];
 
 /// Returns normalized `[0.0..1.0]` vector primitives describing `icon`.
@@ -988,6 +992,40 @@ fn studio_primitives(icon: IconId, w: f32) -> Vec<IconPrimitive> {
             IconPrimitive::Segment { a: [0.16, 0.82], b: [0.16, 0.18], width: 0.08 },
             IconPrimitive::TriangleFill { a: [0.50, 0.26], b: [0.74, 0.50], c: [0.26, 0.50] },
             IconPrimitive::TriangleFill { a: [0.50, 0.74], b: [0.74, 0.50], c: [0.26, 0.50] },
+        ],
+        IconId::ViewSingle => vec![
+            IconPrimitive::Segment { a: [0.22, 0.16], b: [0.78, 0.16], width: 0.08 },
+            IconPrimitive::Segment { a: [0.78, 0.16], b: [0.78, 0.84], width: 0.08 },
+            IconPrimitive::Segment { a: [0.78, 0.84], b: [0.22, 0.84], width: 0.08 },
+            IconPrimitive::Segment { a: [0.22, 0.84], b: [0.22, 0.16], width: 0.08 },
+        ],
+        IconId::ViewDual => vec![
+            IconPrimitive::Segment { a: [0.12, 0.20], b: [0.88, 0.20], width: 0.08 },
+            IconPrimitive::Segment { a: [0.88, 0.20], b: [0.88, 0.80], width: 0.08 },
+            IconPrimitive::Segment { a: [0.88, 0.80], b: [0.12, 0.80], width: 0.08 },
+            IconPrimitive::Segment { a: [0.12, 0.80], b: [0.12, 0.20], width: 0.08 },
+            IconPrimitive::Segment { a: [0.50, 0.20], b: [0.50, 0.80], width: 0.08 },
+        ],
+        IconId::ViewManhwa => vec![
+            IconPrimitive::Segment { a: [0.22, 0.14], b: [0.78, 0.14], width: 0.08 },
+            IconPrimitive::Segment { a: [0.78, 0.14], b: [0.78, 0.44], width: 0.08 },
+            IconPrimitive::Segment { a: [0.78, 0.44], b: [0.22, 0.44], width: 0.08 },
+            IconPrimitive::Segment { a: [0.22, 0.44], b: [0.22, 0.14], width: 0.08 },
+            IconPrimitive::Segment { a: [0.22, 0.56], b: [0.78, 0.56], width: 0.08 },
+            IconPrimitive::Segment { a: [0.78, 0.56], b: [0.78, 0.86], width: 0.08 },
+            IconPrimitive::Segment { a: [0.78, 0.86], b: [0.22, 0.86], width: 0.08 },
+            IconPrimitive::Segment { a: [0.22, 0.86], b: [0.22, 0.56], width: 0.08 },
+        ],
+        IconId::Translate => vec![
+            // Left glyph ("A" / Latin)
+            IconPrimitive::Segment { a: [0.18, 0.78], b: [0.34, 0.24], width: 0.08 },
+            IconPrimitive::Segment { a: [0.34, 0.24], b: [0.50, 0.78], width: 0.08 },
+            IconPrimitive::Segment { a: [0.23, 0.58], b: [0.45, 0.58], width: 0.075 },
+            // Right glyph (CJK/translation bar)
+            IconPrimitive::Segment { a: [0.56, 0.30], b: [0.86, 0.30], width: 0.08 },
+            IconPrimitive::Segment { a: [0.71, 0.20], b: [0.71, 0.30], width: 0.08 },
+            IconPrimitive::Segment { a: [0.60, 0.32], b: [0.82, 0.76], width: 0.08 },
+            IconPrimitive::Segment { a: [0.82, 0.32], b: [0.58, 0.76], width: 0.08 },
         ],
         _ => vec![IconPrimitive::CircleStroke { center: [0.50, 0.50], radius: 0.26, width: w }],
     }

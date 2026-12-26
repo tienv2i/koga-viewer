@@ -14,6 +14,7 @@ pub mod i18n;
 pub mod quick_edit;
 mod state;
 mod trash;
+pub mod view_mode;
 pub mod watermark;
 
 use photon_image_viewer_engine_core::registry::Install;
@@ -45,6 +46,7 @@ pub use quick_edit::{
     CropSpec, EditAnchor9, EditFitMode, EditResampleFilter, QuickEditState, QuickEditTab, quick_edit_table,
 };
 pub use state::{AsyncDecodeHook, ExtraToolKind, LoadStatus, LoadedImage, PlaylistEntry, ViewerState};
+pub use view_mode::{ManhwaFitMode, PageSpread, ViewMode, compute_spreads, step_spread_index, view_mode_table};
 pub use watermark::{WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind, WatermarkState, watermark_table};
 
 /// Registers the `ViewerState` slot, undoable tool slots, viewer commands, controls, and i18n entries.
@@ -58,6 +60,7 @@ pub fn register(install: &mut Install) {
     install.add_undoable_slot::<BgRemoveState>();
     install.add_undoable_slot::<WatermarkState>();
     install.add_table(viewer_table());
+    install.add_table(view_mode_table());
     install.add_table(quick_edit_table());
     install.add_table(denoise_table());
     install.add_table(color_adjust_table());

@@ -270,6 +270,10 @@ pub enum IconId {
     GradientAngle = 124,
     GradientReflected = 125,
     GradientDiamond = 126,
+    ViewSingle = 127,
+    ViewDual = 128,
+    ViewManhwa = 129,
+    Translate = 130,
 }
 
 impl IconId {
