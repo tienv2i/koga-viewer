@@ -643,25 +643,15 @@ pub fn color_picker_panel<'a, Message: Clone + 'a>(
     let on_sw = on_event.clone();
     let swatches = color_swatch_row(tokens, rgba, enabled, move |c| on_sw(ColorPickerEvent::PickSwatch(c)));
 
-    let mut sliders = column![].spacing(4).width(Length::Fill);
+    let mut sliders = column![].spacing(6).width(Length::Fill);
     for (idx, lbl) in channel_labels.into_iter().enumerate() {
         let on_ch = on_event.clone();
         let on_rel = on_event.clone();
         let val = rgba[idx];
-        let minus = on_ch.clone();
-        let plus = on_ch.clone();
-        let value = text(val.to_string()).size(tokens.raw.font_size_sm).color(tokens.text).width(Length::Fixed(34.0));
-        let stepper = row![
-            toolbar_icon_button(tokens, IconId::Minus, None, false, enabled && val > 0, minus_step(minus, idx, val)),
-            value,
-            toolbar_icon_button(tokens, IconId::Plus, None, false, enabled && val < 255, plus_step(plus, idx, val)),
-        ]
-        .spacing(4)
-        .align_y(Alignment::Center);
-        let slider_row = labeled_slider_row(
+        let s_row = labeled_slider_row(
             tokens,
             lbl,
-            String::new(),
+            val.to_string(),
             f32::from(val),
             0.0..=255.0,
             1.0,
@@ -669,22 +659,14 @@ pub fn color_picker_panel<'a, Message: Clone + 'a>(
             move |v| on_ch(ColorPickerEvent::ChannelChanged(idx, v.round().clamp(0.0, 255.0) as u8)),
             on_rel(ColorPickerEvent::ChannelRelease),
         );
-        let s_row = column![row![slider_row, stepper].spacing(8).align_y(Alignment::Center)].width(Length::Fill);
         sliders = sliders.push(s_row);
     }
 
     column![hex_row, swatches, sliders].spacing(6).width(Length::Fill).into()
 }
 
-fn minus_step<Message: Clone>(on_event: impl Fn(ColorPickerEvent) -> Message, idx: usize, val: u8) -> Message {
-    on_event(ColorPickerEvent::ChannelChanged(idx, val.saturating_sub(1)))
-}
-
-fn plus_step<Message: Clone>(on_event: impl Fn(ColorPickerEvent) -> Message, idx: usize, val: u8) -> Message {
-    on_event(ColorPickerEvent::ChannelChanged(idx, val.saturating_add(1)))
-}
-
-/// Renders a compact labeled slider row with right-aligned numeric readout and `on_release` commit hook.
+/// Renders a standardized labeled slider row with a right-aligned `< [ number ] >` editable stepper
+/// and `on_release` commit hook.
 #[allow(clippy::too_many_arguments)]
 pub fn labeled_slider_row<'a, Message: Clone + 'a>(
     tokens: ThemeTokens,
@@ -694,14 +676,25 @@ pub fn labeled_slider_row<'a, Message: Clone + 'a>(
     range: std::ops::RangeInclusive<f32>,
     step: f32,
     enabled: bool,
-    on_change: impl Fn(f32) -> Message + 'a,
+    on_change: impl Fn(f32) -> Message + Clone + 'a,
     on_release: Message,
 ) -> Element<'a, Message> {
+    let stepper = crate::stepper::number_stepper(
+        tokens,
+        value,
+        value_label,
+        range.clone(),
+        step,
+        enabled,
+        on_change.clone(),
+        Some(on_release.clone()),
+    );
     let header = row![
         text(label).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None),
         space::horizontal(),
-        text(value_label).size(tokens.raw.font_size_sm).color(tokens.text).wrapping(text::Wrapping::None),
+        stepper,
     ]
+    .spacing(6)
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
@@ -786,7 +779,7 @@ pub fn sidebar_footer_strip<'a, Message: 'a>(content: impl Into<Element<'a, Mess
     container(content).width(Length::Fill).padding(Padding { top: 8.0, right: 10.0, bottom: 10.0, left: 6.0 }).into()
 }
 
-/// Slider row with compact decrement/value/increment controls.
+/// Alias for [`labeled_slider_row`], providing the standardized `< [ number ] >` editable stepper + slider.
 #[allow(clippy::too_many_arguments)]
 pub fn labeled_stepper_slider_row<'a, Message: Clone + 'a>(
     tokens: ThemeTokens,
@@ -796,31 +789,8 @@ pub fn labeled_stepper_slider_row<'a, Message: Clone + 'a>(
     range: std::ops::RangeInclusive<f32>,
     step: f32,
     enabled: bool,
-    on_change: impl Fn(f32) -> Message + 'a,
+    on_change: impl Fn(f32) -> Message + Clone + 'a,
     on_release: Message,
-    decrement: Message,
-    increment: Message,
 ) -> Element<'a, Message> {
-    let min = *range.start();
-    let max = *range.end();
-    let stepper = row![
-        toolbar_icon_button(tokens, IconId::Minus, None, false, enabled && value > min, decrement),
-        text(value_label).size(tokens.raw.font_size_sm).color(tokens.text).width(Length::Fixed(42.0)),
-        toolbar_icon_button(tokens, IconId::Plus, None, false, enabled && value < max, increment)
-    ]
-    .spacing(2)
-    .align_y(Alignment::Center);
-    let header = row![
-        text(label).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None),
-        space::horizontal(),
-        stepper
-    ]
-    .align_y(Alignment::Center)
-    .width(Length::Fill);
-    let bar: Element<'a, Message> = if enabled {
-        slider(range, value, on_change).step(step).on_release(on_release).width(Length::Fill).into()
-    } else {
-        slider(range, value, on_change).step(step).width(Length::Fill).into()
-    };
-    column![header, bar].spacing(2).width(Length::Fill).into()
+    labeled_slider_row(tokens, label, value_label, value, range, step, enabled, on_change, on_release)
 }

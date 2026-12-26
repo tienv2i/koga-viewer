@@ -8,9 +8,10 @@ use serde_json::json;
 
 #[test]
 fn about_is_available_without_an_image_and_closes_cleanly() -> Result<(), Box<dyn std::error::Error>> {
-    for (locale, title, version, close) in
-        [("en", "About Photon Image Viewer", "Version", "Close"), ("vi", "Giới thiệu Photon Image Viewer", "Phiên bản", "Đóng")]
-    {
+    for (locale, title, version, close) in [
+        ("en", "About Photon Image Viewer", "Version", "Close"),
+        ("vi", "Giới thiệu Photon Image Viewer", "Phiên bản", "Đóng"),
+    ] {
         let mut session = Session::viewer();
         session.execute(CommandInvocation::new("ui.locale.set", json!({"locale":locale})))?;
         let entries = build_app_menu(session.slot::<UiState>()?, false);

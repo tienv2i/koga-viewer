@@ -1,17 +1,17 @@
 //! Read-only UI + Viewer snapshot extracted from Engine Core and message types emitted by views.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use iced::futures::channel::mpsc;
 use iced::widget::image::Handle;
 use iced::{Point, Size, mouse, window};
 use photon_image_viewer_engine::{
-    AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ControlStatus, DebugLogEntry,
-    DenoiseMethodKind, DenoiseState, EditAnchor9, EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind,
-    GeminiDetectionReport, GeminiModeKind, GeminiSizeKind, GeminiWatermarkState, QuickEditState, QuickEditTab,
-    RembgModelKind, Session, UiState, ViewerState, WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind,
-    WatermarkState,
+    AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ColorAdjustParams, ColorAdjustPreset,
+    ColorAdjustState, ControlStatus, DebugLogEntry, DenoiseMethodKind, DenoiseState, EditAnchor9, EditFitMode,
+    EditResampleFilter, ExtraToolKind, GeminiCornerKind, GeminiDetectionReport, GeminiModeKind, GeminiSizeKind,
+    GeminiWatermarkState, QuickEditState, QuickEditTab, RembgModelKind, Session, UiState, ViewerState,
+    WatermarkMethodKind, WatermarkRegionSpec, WatermarkShapeKind, WatermarkState,
 };
 use photon_image_viewer_system_dialog::SystemDialogResult;
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
@@ -48,6 +48,9 @@ pub struct UiSnapshot {
     pub denoise_draft_chroma: u8,
     pub denoise_draft_detail: u8,
     pub denoise_draft_strength: u8,
+    pub color_adjust: ColorAdjustState,
+    pub color_adjust_shader_params: Option<[f32; 12]>,
+    pub color_adjust_draft: ColorAdjustParams,
     pub gemini: GeminiWatermarkState,
     pub gemini_preview_handle: Option<Handle>,
     pub gemini_report: Option<GeminiDetectionReport>,
@@ -82,6 +85,7 @@ pub struct UiSnapshot {
     pub wm_draft_strength: u8,
     pub wm_draft_feather: u8,
     pub wm_draft_sensitivity: u8,
+    pub collapsed_cards: BTreeSet<String>,
     pub image_handle: Option<Handle>,
     pub tile_handles: TileHandleMap,
     pub thumb_handles: ThumbHandleMap,
@@ -121,6 +125,9 @@ impl Default for UiSnapshot {
             denoise_draft_chroma: 55,
             denoise_draft_detail: 20,
             denoise_draft_strength: 100,
+            color_adjust: ColorAdjustState::default(),
+            color_adjust_shader_params: None,
+            color_adjust_draft: ColorAdjustParams::default(),
             gemini: GeminiWatermarkState::default(),
             gemini_preview_handle: None,
             gemini_report: None,
@@ -155,6 +162,7 @@ impl Default for UiSnapshot {
             wm_draft_strength: 100,
             wm_draft_feather: 4,
             wm_draft_sensitivity: 55,
+            collapsed_cards: BTreeSet::new(),
             image_handle: None,
             tile_handles: BTreeMap::new(),
             thumb_handles: BTreeMap::new(),
@@ -186,6 +194,7 @@ impl UiSnapshot {
         let viewer = session.slot::<ViewerState>().cloned().unwrap_or_default();
         let quick_edit = session.slot::<QuickEditState>().cloned().unwrap_or_default();
         let denoise = session.slot::<DenoiseState>().cloned().unwrap_or_default();
+        let color_adjust = session.slot::<ColorAdjustState>().copied().unwrap_or_default();
         let gemini = session.slot::<GeminiWatermarkState>().cloned().unwrap_or_default();
         let bg_remove = session.slot::<BgRemoveState>().cloned().unwrap_or_default();
         let watermark = session.slot::<WatermarkState>().cloned().unwrap_or_default();
@@ -241,6 +250,9 @@ impl UiSnapshot {
             denoise_draft_strength: denoise.strength,
             denoise,
             denoise_preview_handle: None,
+            color_adjust_draft: color_adjust.to_params(),
+            color_adjust,
+            color_adjust_shader_params: None,
             gemini_draft_logo_value: gemini.logo_value,
             gemini_draft_alpha_scale: gemini.alpha_scale_pct,
             gemini_draft_offset_x: gemini.offset_x,
@@ -270,6 +282,7 @@ impl UiSnapshot {
             wm_draft_strength: watermark.strength,
             wm_draft_feather: watermark.feather_px,
             wm_draft_sensitivity: watermark.sensitivity,
+            collapsed_cards: BTreeSet::new(),
             watermark,
             wm_preview_handle: None,
             wm_lama_downloaded: false,
@@ -313,8 +326,11 @@ impl UiSnapshot {
             Some(img) => {
                 let has_unsaved = if self.viewer.extra_tools_open {
                     match self.viewer.extra_tool {
-                        ExtraToolKind::QuickEdit => self.quick_edit.is_dirty(img.width, img.height),
+                        ExtraToolKind::Transform | ExtraToolKind::Crop | ExtraToolKind::Resize => {
+                            self.quick_edit.is_dirty(img.width, img.height)
+                        }
                         ExtraToolKind::Denoise => self.denoise.is_modified(),
+                        ExtraToolKind::ColorAdjustments => self.color_adjust.is_modified(),
                         ExtraToolKind::AiBackgroundRemover => {
                             self.bg_remove.enabled
                                 && !self.bg_remove.saved
@@ -506,12 +522,70 @@ pub enum DenoiseMsg {
     SaveOverwrite,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColorAdjustField {
+    Exposure,
+    Brightness,
+    Contrast,
+    Gamma,
+    Highlights,
+    Shadows,
+    Hue,
+    Saturation,
+    Value,
+    Vibrance,
+    Temperature,
+    Tint,
+}
+
+impl ColorAdjustField {
+    pub const fn param_key(self) -> &'static str {
+        match self {
+            Self::Exposure => "exposure",
+            Self::Brightness => "brightness",
+            Self::Contrast => "contrast",
+            Self::Gamma => "gamma",
+            Self::Highlights => "highlights",
+            Self::Shadows => "shadows",
+            Self::Hue => "hue",
+            Self::Saturation => "saturation",
+            Self::Value => "value",
+            Self::Vibrance => "vibrance",
+            Self::Temperature => "temperature",
+            Self::Tint => "tint",
+        }
+    }
+
+    pub const fn bounds(self) -> (i16, i16) {
+        match self {
+            Self::Hue => (-180, 180),
+            _ => (-100, 100),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ColorAdjustMsg {
+    Undo,
+    Redo,
+    ToggleCompare,
+    SetEnabled(bool),
+    Reset,
+    ApplyPreset(ColorAdjustPreset),
+    FieldChanged(ColorAdjustField, i16),
+    FieldRelease(ColorAdjustField),
+    SaveCopy,
+    SaveOverwrite,
+}
+
 /// Messages produced by pure UI components and runtime subscriptions.
 #[derive(Debug, Clone)]
 pub enum UiMessage {
+    ToggleWidgetCard(String),
     Kit(KitEvent),
     QuickEdit(QuickEditMsg),
     Denoise(DenoiseMsg),
+    ColorAdjust(ColorAdjustMsg),
     Gemini(GeminiMsg),
     BgRemove(BgRemoveMsg),
     Watermark(WatermarkMsg),

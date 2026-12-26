@@ -2710,7 +2710,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "clap",
  "photon-image-viewer-ui-iced",
@@ -2718,7 +2718,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-automation"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "photon-image-viewer-engine",
  "serde",
@@ -2728,7 +2728,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-codecs"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "hayro-jpeg2000",
  "image",
@@ -2741,7 +2741,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-engine"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "image",
  "photon-image-viewer-codecs",
@@ -2754,7 +2754,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-engine-core"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-engine-ui"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "photon-image-viewer-engine-core",
  "serde",
@@ -2772,7 +2772,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-engine-viewer"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "image",
  "photon-image-viewer-codecs",
@@ -2784,7 +2784,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-system-dialog"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arboard",
  "futures-lite",
@@ -2794,7 +2794,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-ui-iced"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "iced",
  "photon-image-viewer-automation",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-ui-iced-kit"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "iced",
  "photon-image-viewer-codecs",
@@ -2819,7 +2819,7 @@ dependencies = [
 
 [[package]]
 name = "photon-image-viewer-ui-kit"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "photon-image-viewer-engine-core",
  "photon-image-viewer-engine-ui",
@@ -4703,7 +4703,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "image",
  "serde_json",

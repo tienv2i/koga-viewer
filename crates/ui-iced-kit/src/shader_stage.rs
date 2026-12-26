@@ -13,7 +13,7 @@ use photon_image_viewer_engine_ui::PreviewFilter;
 use crate::image_stage::TileQuad;
 
 const MAX_CACHED_SHADER_TEXTURES: usize = 64;
-const UNIFORM_BYTE_LEN: usize = 64; // 16 x f32 (std140-safe 16-byte aligned)
+const UNIFORM_BYTE_LEN: usize = 112; // 28 x f32 (std140-safe 16-byte aligned)
 
 const WGSL_SOURCE: &str = r#"
 struct Uniforms {
@@ -22,8 +22,11 @@ struct Uniforms {
     quad_size: vec2<f32>,
     tex_size: vec2<f32>,
     rot_sin_cos: vec2<f32>,
-    mode_and_pad: vec2<f32>,
-    _pad: vec4<f32>,
+    mode_and_srgb: vec2<f32>,
+    color_light: vec4<f32>,
+    color_tone: vec4<f32>,
+    color_hsv: vec4<f32>,
+    color_flags: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -145,16 +148,151 @@ fn sample_lanczos3(uv: vec2<f32>) -> vec4<f32> {
     return clamp(out, vec4<f32>(0.0), vec4<f32>(1.0));
 }
 
+fn linear_to_srgb_ch(x: f32) -> f32 {
+    let c = clamp(x, 0.0, 1.0);
+    if c <= 0.0031308 {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+fn srgb_to_linear_ch(x: f32) -> f32 {
+    let c = clamp(x, 0.0, 1.0);
+    if c <= 0.04045 {
+        return c / 12.92;
+    }
+    return pow((c + 0.055) / 1.055, 2.4);
+}
+
+fn rgb_to_hsv(rgb: vec3<f32>) -> vec3<f32> {
+    let max_c = max(max(rgb.r, rgb.g), rgb.b);
+    let min_c = min(min(rgb.r, rgb.g), rgb.b);
+    let delta = max_c - min_c;
+    var h = 0.0;
+    if delta > 1e-6 {
+        if abs(max_c - rgb.r) <= 1e-6 {
+            h = (((rgb.g - rgb.b) / delta) % 6.0 + 6.0) % 6.0 / 6.0;
+        } else if abs(max_c - rgb.g) <= 1e-6 {
+            h = (((rgb.b - rgb.r) / delta) + 2.0) / 6.0;
+        } else {
+            h = (((rgb.r - rgb.g) / delta) + 4.0) / 6.0;
+        }
+    }
+    var s = 0.0;
+    if max_c > 1e-6 {
+        s = delta / max_c;
+    }
+    return vec3<f32>(h, s, max_c);
+}
+
+fn hsv_to_rgb(hsv: vec3<f32>) -> vec3<f32> {
+    let h = fract(hsv.x);
+    let s = hsv.y;
+    let v = hsv.z;
+    let h6 = h * 6.0;
+    let c = v * s;
+    let x = c * (1.0 - abs((h6 % 2.0) - 1.0));
+    let m = v - c;
+    var rgb = vec3<f32>(0.0);
+    if h6 < 1.0 {
+        rgb = vec3<f32>(c, x, 0.0);
+    } else if h6 < 2.0 {
+        rgb = vec3<f32>(x, c, 0.0);
+    } else if h6 < 3.0 {
+        rgb = vec3<f32>(0.0, c, x);
+    } else if h6 < 4.0 {
+        rgb = vec3<f32>(0.0, x, c);
+    } else if h6 < 5.0 {
+        rgb = vec3<f32>(x, 0.0, c);
+    } else {
+        rgb = vec3<f32>(c, 0.0, x);
+    }
+    return rgb + vec3<f32>(m);
+}
+
+fn apply_color_adjust(c: vec4<f32>) -> vec4<f32> {
+    if u.color_flags.x < 0.5 {
+        return c;
+    }
+    let is_srgb = u.mode_and_srgb.y > 0.5;
+    var rgb = c.rgb;
+    if is_srgb {
+        rgb = vec3<f32>(linear_to_srgb_ch(rgb.r), linear_to_srgb_ch(rgb.g), linear_to_srgb_ch(rgb.b));
+    }
+
+    // 1. White balance
+    let temp = u.color_tone.z;
+    let tint = u.color_tone.w;
+    rgb = rgb + vec3<f32>(temp + tint * 0.5, -tint, -temp + tint * 0.5);
+
+    // 2. Exposure
+    rgb = rgb * u.color_light.x;
+
+    // 3. Brightness & 4. Contrast
+    let mid = vec3<f32>(128.0 / 255.0);
+    rgb = (rgb + vec3<f32>(u.color_light.y) - mid) * u.color_light.z + mid;
+
+    // 5. Shadows & Highlights
+    let hi = u.color_tone.x;
+    let sh = u.color_tone.y;
+    if abs(hi) > 1e-5 || abs(sh) > 1e-5 {
+        let clamped = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+        let luma_t = clamp(dot(clamped, vec3<f32>(0.299, 0.587, 0.114)), 0.0, 1.0);
+        let sh_w = (1.0 - luma_t) * (1.0 - luma_t);
+        let hi_w = luma_t * luma_t;
+        rgb = rgb + vec3<f32>(sh * sh_w + hi * hi_w);
+    }
+
+    // 6. Gamma
+    let inv_gamma = u.color_light.w;
+    if abs(inv_gamma - 1.0) > 1e-4 {
+        rgb = pow(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(inv_gamma));
+    }
+
+    // 7. HSV (Hue / Value / Vibrance)
+    let hue_shift = u.color_hsv.x;
+    let val_mul = u.color_hsv.z;
+    let vibrance = u.color_hsv.w;
+    if abs(hue_shift) > 1e-5 || abs(val_mul - 1.0) > 1e-4 || abs(vibrance) > 1e-5 {
+        var hsv = rgb_to_hsv(clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0)));
+        hsv.x = fract(hsv.x + hue_shift);
+        hsv.z = clamp(hsv.z * val_mul, 0.0, 1.0);
+        hsv.y = clamp(hsv.y * (1.0 + vibrance * (1.0 - hsv.y)), 0.0, 1.0);
+        rgb = hsv_to_rgb(hsv);
+    }
+
+    // 8. Saturation
+    let luma = dot(rgb, vec3<f32>(0.299, 0.587, 0.114));
+    rgb = vec3<f32>(luma) + (rgb - vec3<f32>(luma)) * u.color_hsv.y;
+    rgb = clamp(rgb, vec3<f32>(0.0), vec3<f32>(1.0));
+
+    if is_srgb {
+        rgb = vec3<f32>(srgb_to_linear_ch(rgb.r), srgb_to_linear_ch(rgb.g), srgb_to_linear_ch(rgb.b));
+    }
+    return vec4<f32>(rgb, c.a);
+}
+
+fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
+    let coord = vec2<i32>(floor(uv * u.tex_size));
+    return load_clamped(coord);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let mode = u.mode_and_pad.x;
+    let mode = u.mode_and_srgb.x;
+    var color: vec4<f32>;
     if mode < 0.5 {
-        return sample_sharp_bilinear(in.uv);
+        color = sample_sharp_bilinear(in.uv);
+    } else if mode < 1.5 {
+        color = sample_bicubic(in.uv);
+    } else if mode < 2.5 {
+        color = sample_lanczos3(in.uv);
+    } else if mode < 3.5 {
+        color = textureSampleLevel(src_tex, src_samp, in.uv, 0.0);
+    } else {
+        color = sample_nearest(in.uv);
     }
-    if mode < 1.5 {
-        return sample_bicubic(in.uv);
-    }
-    return sample_lanczos3(in.uv);
+    return apply_color_adjust(color);
 }
 "#;
 
@@ -163,16 +301,71 @@ pub const fn uses_shader_filter(filter: PreviewFilter) -> bool {
     matches!(filter, PreviewFilter::SharpBilinear | PreviewFilter::Bicubic | PreviewFilter::Lanczos3)
 }
 
-const fn shader_mode_id(filter: PreviewFilter) -> f32 {
+/// Returns `true` if either `filter` or an active `color_adjust` preview requires the GPU shader stage.
+pub const fn uses_shader_stage(filter: PreviewFilter, color_adjust: Option<[f32; 12]>) -> bool {
+    uses_shader_filter(filter) || color_adjust.is_some()
+}
+
+fn shader_mode_id(filter: PreviewFilter, zoom: f32) -> f32 {
     match filter {
         PreviewFilter::SharpBilinear => 0.0,
         PreviewFilter::Bicubic => 1.0,
         PreviewFilter::Lanczos3 => 2.0,
-        PreviewFilter::Auto | PreviewFilter::Bilinear | PreviewFilter::Nearest => 1.0,
+        PreviewFilter::Bilinear => 3.0,
+        PreviewFilter::Nearest => 4.0,
+        PreviewFilter::Auto => {
+            if filter.use_linear(zoom) {
+                3.0
+            } else {
+                4.0
+            }
+        }
     }
 }
 
-/// GPU-accelerated resampling stage rendering an overview image plus optional LOD tiles via WGSL.
+/// Packed WGSL color-adjustment uniforms (`light`, `tone`, `hsv`, `flags`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PackedColorAdjust {
+    pub light: [f32; 4],
+    pub tone: [f32; 4],
+    pub hsv: [f32; 4],
+    pub flags: [f32; 4],
+}
+
+/// Packs optional `[exposure, brightness, contrast, gamma, highlights, shadows, temperature, tint,
+/// hue, saturation, value, vibrance]` into WGSL uniform coefficients.
+pub fn pack_color_adjust_uniform(color_adjust: Option<[f32; 12]>) -> PackedColorAdjust {
+    match color_adjust {
+        Some(p) => {
+            let exp_mul = 2.0_f32.powf(p[0].clamp(-100.0, 100.0) / 50.0);
+            let brightness = p[1].clamp(-100.0, 100.0) / 100.0;
+            let contrast = (p[2].clamp(-100.0, 100.0) + 100.0) / 100.0;
+            let inv_gamma = 2.0_f32.powf(-p[3].clamp(-100.0, 100.0) / 100.0);
+            let highlights = p[4].clamp(-100.0, 100.0) / 100.0 * 0.35;
+            let shadows = p[5].clamp(-100.0, 100.0) / 100.0 * 0.35;
+            let temp = p[6].clamp(-100.0, 100.0) / 100.0 * 0.25;
+            let tint = p[7].clamp(-100.0, 100.0) / 100.0 * 0.20;
+            let hue = p[8].clamp(-180.0, 180.0) / 360.0;
+            let sat = (p[9].clamp(-100.0, 100.0) + 100.0) / 100.0;
+            let val = (p[10].clamp(-100.0, 100.0) + 100.0) / 100.0;
+            let vib = p[11].clamp(-100.0, 100.0) / 100.0;
+            PackedColorAdjust {
+                light: [exp_mul, brightness, contrast, inv_gamma],
+                tone: [highlights, shadows, temp, tint],
+                hsv: [hue, sat, val, vib],
+                flags: [1.0, 0.0, 0.0, 0.0],
+            }
+        }
+        None => PackedColorAdjust {
+            light: [1.0, 0.0, 1.0, 1.0],
+            tone: [0.0, 0.0, 0.0, 0.0],
+            hsv: [0.0, 1.0, 1.0, 0.0],
+            flags: [0.0, 0.0, 0.0, 0.0],
+        },
+    }
+}
+
+/// GPU-accelerated resampling & color-adjustment stage rendering an overview image plus optional LOD tiles via WGSL.
 #[derive(Clone)]
 pub struct ShaderImageStage {
     pub overview: Handle,
@@ -180,8 +373,10 @@ pub struct ShaderImageStage {
     pub draw_h: f32,
     pub pan: [f32; 2],
     pub rad: f32,
+    pub zoom: f32,
     pub tiles: Vec<TileQuad>,
     pub preview_filter: PreviewFilter,
+    pub color_adjust: Option<[f32; 12]>,
 }
 
 impl ShaderImageStage {
@@ -211,6 +406,7 @@ impl DrawItem {
 pub struct FilterStagePrimitive {
     items: Vec<DrawItem>,
     mode: f32,
+    color_adjust: PackedColorAdjust,
 }
 
 impl<Message> Program<Message> for ShaderImageStage {
@@ -238,7 +434,11 @@ impl<Message> Program<Message> for ShaderImageStage {
                 });
             }
         }
-        FilterStagePrimitive { items, mode: shader_mode_id(self.preview_filter) }
+        FilterStagePrimitive {
+            items,
+            mode: shader_mode_id(self.preview_filter, self.zoom),
+            color_adjust: pack_color_adjust_uniform(self.color_adjust),
+        }
     }
 }
 
@@ -333,10 +533,16 @@ impl FilterStagePipeline {
     }
 }
 
-fn pack_uniforms(bounds: &Rectangle, item: &DrawItem, mode: f32) -> [u8; UNIFORM_BYTE_LEN] {
+fn pack_uniforms(
+    bounds: &Rectangle,
+    item: &DrawItem,
+    mode: f32,
+    is_srgb: bool,
+    color_adjust: PackedColorAdjust,
+) -> [u8; UNIFORM_BYTE_LEN] {
     let (sin, cos) = item.rad.sin_cos();
     let (w, h) = item.rgba_parts().map_or((1, 1), |(_, w, h, _)| (w, h));
-    let floats: [f32; 16] = [
+    let floats: [f32; 28] = [
         bounds.width,
         bounds.height,
         item.center[0],
@@ -348,11 +554,23 @@ fn pack_uniforms(bounds: &Rectangle, item: &DrawItem, mode: f32) -> [u8; UNIFORM
         sin,
         cos,
         mode,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
-        0.0,
+        if is_srgb { 1.0 } else { 0.0 },
+        color_adjust.light[0],
+        color_adjust.light[1],
+        color_adjust.light[2],
+        color_adjust.light[3],
+        color_adjust.tone[0],
+        color_adjust.tone[1],
+        color_adjust.tone[2],
+        color_adjust.tone[3],
+        color_adjust.hsv[0],
+        color_adjust.hsv[1],
+        color_adjust.hsv[2],
+        color_adjust.hsv[3],
+        color_adjust.flags[0],
+        color_adjust.flags[1],
+        color_adjust.flags[2],
+        color_adjust.flags[3],
     ];
     let mut out = [0u8; UNIFORM_BYTE_LEN];
     for (i, &v) in floats.iter().enumerate() {
@@ -470,7 +688,8 @@ impl shader::Primitive for FilterStagePrimitive {
             let Some(view) = pipeline.ensure_texture(device, queue, item) else {
                 continue;
             };
-            let bytes = pack_uniforms(bounds, item, self.mode);
+            let is_srgb = pipeline.tex_format.is_srgb();
+            let bytes = pack_uniforms(bounds, item, self.mode, is_srgb, self.color_adjust);
             let ubuf = &pipeline.uniform_buffers[idx];
             queue.write_buffer(ubuf, 0, &bytes);
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -511,5 +730,19 @@ mod tests {
         assert!(uses_shader_filter(PreviewFilter::SharpBilinear));
         assert!(uses_shader_filter(PreviewFilter::Bicubic));
         assert!(uses_shader_filter(PreviewFilter::Lanczos3));
+        assert!(!uses_shader_stage(PreviewFilter::Auto, None));
+        assert!(uses_shader_stage(PreviewFilter::Auto, Some([0.0; 12])));
+    }
+
+    #[test]
+    fn color_adjust_uniform_packs_neutral_and_active_ranges() {
+        let neutral = pack_color_adjust_uniform(None);
+        assert_eq!(neutral.flags[0], 0.0);
+        assert_eq!(neutral.light, [1.0, 0.0, 1.0, 1.0]);
+        let active =
+            pack_color_adjust_uniform(Some([0.0, 50.0, -25.0, 0.0, 0.0, 0.0, 0.0, 0.0, 180.0, 100.0, 0.0, 0.0]));
+        assert_eq!(active.flags[0], 1.0);
+        assert_eq!(active.light, [1.0, 0.5, 0.75, 1.0]);
+        assert_eq!(active.hsv, [0.5, 2.0, 1.0, 0.0]);
     }
 }

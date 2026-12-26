@@ -1,6 +1,8 @@
 //! Shared modal dialog metrics & view-model builder (`L4`, zero GUI).
 
-use photon_image_viewer_engine_ui::{ButtonVariant, DesignTokens, DialogButtonSlot, DialogFieldKind, DialogState, UiState};
+use photon_image_viewer_engine_ui::{
+    ButtonVariant, DesignTokens, DialogButtonSlot, DialogFieldKind, DialogState, UiState,
+};
 use serde_json::Value;
 
 /// Standardized layout dimensions for centered modal dialogs across `ui-iced` and `ui-egui`.
@@ -270,8 +272,8 @@ mod tests {
             "ui.locale.set",
             serde_json::json!({ "locale": "vi" }),
         ))?;
-        let _ =
-            session.execute(photon_image_viewer_engine_core::CommandInvocation::new("settings.open", serde_json::json!({})))?;
+        let _ = session
+            .execute(photon_image_viewer_engine_core::CommandInvocation::new("settings.open", serde_json::json!({})))?;
 
         let ui = session.slot::<UiState>()?;
         let vm = DialogViewModel::from_active(ui);
@@ -319,8 +321,8 @@ mod tests {
             "ui.locale.set",
             serde_json::json!({ "locale": "vi" }),
         ))?;
-        let _ =
-            session.execute(photon_image_viewer_engine_core::CommandInvocation::new("settings.open", serde_json::json!({})))?;
+        let _ = session
+            .execute(photon_image_viewer_engine_core::CommandInvocation::new("settings.open", serde_json::json!({})))?;
         let _ = session.execute(photon_image_viewer_engine_core::CommandInvocation::new(
             "ui.dialog.setField",
             serde_json::json!({ "field": photon_image_viewer_engine_ui::DIALOG_TAB_FIELD_KEY, "value": "appearance" }),
@@ -364,8 +366,8 @@ mod tests {
             "ui.locale.set",
             serde_json::json!({ "locale": "vi" }),
         ))?;
-        let _ =
-            session.execute(photon_image_viewer_engine_core::CommandInvocation::new("settings.open", serde_json::json!({})))?;
+        let _ = session
+            .execute(photon_image_viewer_engine_core::CommandInvocation::new("settings.open", serde_json::json!({})))?;
         let _ = session.execute(photon_image_viewer_engine_core::CommandInvocation::new(
             "ui.dialog.setField",
             serde_json::json!({ "field": photon_image_viewer_engine_ui::DIALOG_TAB_FIELD_KEY, "value": "debug" }),
@@ -391,14 +393,16 @@ mod tests {
 
     #[test]
     fn clamp_offset_respects_viewport_margin_on_both_axes() {
-        let metrics = DialogMetrics::from_tokens(&DesignTokens::from_mode(photon_image_viewer_engine_ui::UiThemeMode::Dark));
+        let metrics =
+            DialogMetrics::from_tokens(&DesignTokens::from_mode(photon_image_viewer_engine_ui::UiThemeMode::Dark));
         let clamped = metrics.clamp_offset([1000.0, 800.0], [500.0, 400.0], [999.0, -999.0]);
         assert_eq!(clamped, [234.0, -184.0]);
     }
 
     #[test]
     fn initial_top_left_is_horizontally_centered_and_biased_upward() {
-        let metrics = DialogMetrics::from_tokens(&DesignTokens::from_mode(photon_image_viewer_engine_ui::UiThemeMode::Dark));
+        let metrics =
+            DialogMetrics::from_tokens(&DesignTokens::from_mode(photon_image_viewer_engine_ui::UiThemeMode::Dark));
         let avail = [1280.0, 800.0];
         let card = [528.0, 400.0];
         let [x, y] = metrics.initial_top_left(avail, card);
@@ -410,7 +414,8 @@ mod tests {
 
     #[test]
     fn clamp_size_shrinks_gracefully_below_min_when_window_is_tiny() {
-        let metrics = DialogMetrics::from_tokens(&DesignTokens::from_mode(photon_image_viewer_engine_ui::UiThemeMode::Dark));
+        let metrics =
+            DialogMetrics::from_tokens(&DesignTokens::from_mode(photon_image_viewer_engine_ui::UiThemeMode::Dark));
         let [w, h] = metrics.clamp_size([320.0, 200.0], [528.0, 420.0]);
         assert!(w <= 320.0 - 24.0);
         assert!(h <= 200.0 - 24.0);

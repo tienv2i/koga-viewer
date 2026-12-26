@@ -3,7 +3,9 @@
 use iced::widget::{button, container, overlay::menu, pick_list, text_editor, text_input, toggler};
 use iced::{Border, Color, Font, Shadow, Theme, Vector, border::Radius, theme::Palette};
 use photon_image_viewer_engine_ui::{ButtonVariant, DesignTokens, Rgba8, UiAppearance, UiThemeMode};
-use photon_image_viewer_ui_kit::{ButtonInteractState, DialogMetrics, SegmentEdge, resolve_button_style, resolve_input_style};
+use photon_image_viewer_ui_kit::{
+    ButtonInteractState, DialogMetrics, SegmentEdge, resolve_button_style, resolve_input_style,
+};
 
 pub const fn to_iced_color(c: Rgba8) -> Color {
     Color::from_rgba8(c.r, c.g, c.b, c.a as f32 / 255.0)

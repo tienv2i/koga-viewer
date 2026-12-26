@@ -2,14 +2,14 @@
 
 use std::fmt;
 
-use iced::widget::{column, pick_list, row, space, text};
+use iced::widget::{column, row, space, text};
 use iced::{Alignment, Element, Length};
 use photon_image_viewer_engine::{
     BgEngineKind, BgOutputKind, BgPreviewKind, ButtonVariant, IconId, LAMA_APPROX_SIZE_MB, RembgModelKind,
     WatermarkMethodKind, WatermarkShapeKind,
 };
 use photon_image_viewer_ui_iced_kit::kit::{
-    divider, segmented_group, toggle_control, toolbar_icon_button, widget_card,
+    divider, segmented_group, themed_pick_list, toggle_control, toolbar_icon_button, widget_card_collapsible,
 };
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     color_picker_panel, compact_icon_label_button, labeled_slider_row, sidebar_footer_strip, standard_action_button,
@@ -127,27 +127,28 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
     .spacing(4)
     .width(Length::Fill);
 
-    let mut col = column![action_strip, divider(tokens), enable_row, engine_section].spacing(8).width(Length::Fill);
+    let mut col = column![
+        action_strip,
+        divider(tokens),
+        enable_row,
+        widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.bg.engine"),
+            engine_section,
+            snap.collapsed_cards.contains("bg.engine"),
+            UiMessage::ToggleWidgetCard("bg.engine".to_string())
+        )
+    ]
+    .spacing(8)
+    .width(Length::Fill);
 
     if bg.engine == BgEngineKind::Onnx {
         let model_opts: Vec<RembgModelChoice> =
             RembgModelKind::ALL.iter().map(|&m| RembgModelChoice { model: m, label: m.as_str().to_string() }).collect();
         let sel_m = model_opts.iter().find(|m| m.model == bg.rembg_model).cloned();
-        let picker: Element<'a, UiMessage> = if enabled && !snap.bg_model_downloading {
-            pick_list(model_opts, sel_m, |c| UiMessage::BgRemove(BgRemoveMsg::SetRembgModel(c.model)))
-                .width(Length::Fill)
-                .text_size(tokens.raw.font_size_sm)
-                .padding([5, 8])
-                .style(move |_, st| tokens.pick_list_style(st))
-                .menu_style(move |_| tokens.pick_menu_style())
-                .into()
-        } else {
-            text(sel_m.map_or_else(String::new, |m| m.label))
-                .size(tokens.raw.font_size_sm)
-                .color(tokens.text_muted)
-                .wrapping(text::Wrapping::None)
-                .into()
-        };
+        let picker = themed_pick_list(tokens, model_opts, sel_m, enabled && !snap.bg_model_downloading, |c| {
+            UiMessage::BgRemove(BgRemoveMsg::SetRembgModel(c.model))
+        });
         let size_mb = bg.rembg_model.approx_size_mb();
         let model_header = row![
             text(snap.ui.tr("viewer.bg.model"))
@@ -214,7 +215,13 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         if let Some(err) = &snap.bg_error {
             model_card = model_card.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
         }
-        col = col.push(widget_card(tokens, snap.ui.tr("viewer.bg.model"), model_card));
+        col = col.push(widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.bg.model"),
+            model_card,
+            snap.collapsed_cards.contains("bg.model"),
+            UiMessage::ToggleWidgetCard("bg.model".to_string()),
+        ));
     } else {
         let mut matte_group = column![labeled_slider_row(
             tokens,
@@ -268,7 +275,13 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
             .align_y(Alignment::Center)
             .width(Length::Fill),
         );
-        col = col.push(matte_group);
+        col = col.push(widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.bg.matte"),
+            matte_group,
+            snap.collapsed_cards.contains("bg.matte"),
+            UiMessage::ToggleWidgetCard("bg.matte".to_string()),
+        ));
     }
 
     // Refinement: Edge Feather, Edge Shrink/Expand, Invert Mask
@@ -310,7 +323,13 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
     ]
     .spacing(8)
     .width(Length::Fill);
-    col = col.push(divider(tokens)).push(refine_group);
+    col = col.push(widget_card_collapsible(
+        tokens,
+        snap.ui.tr("viewer.bg.refine"),
+        refine_group,
+        snap.collapsed_cards.contains("bg.refine"),
+        UiMessage::ToggleWidgetCard("bg.refine".to_string()),
+    ));
 
     // Output Background: Transparent | Color | Blur
     let tr_lbl = snap.ui.tr("viewer.bg.output.transparent");
@@ -392,7 +411,21 @@ pub fn bg_remove_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
     .spacing(4)
     .width(Length::Fill);
 
-    col = col.push(divider(tokens)).push(out_group).push(prev_group);
+    col = col
+        .push(widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.bg.output"),
+            out_group,
+            snap.collapsed_cards.contains("bg.output"),
+            UiMessage::ToggleWidgetCard("bg.output".to_string()),
+        ))
+        .push(widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.bg.preview"),
+            prev_group,
+            snap.collapsed_cards.contains("bg.preview"),
+            UiMessage::ToggleWidgetCard("bg.preview".to_string()),
+        ));
 
     col.into()
 }
@@ -579,17 +612,20 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         );
     }
 
-    let regions_section = column![
-        text(snap.ui.tr("viewer.wm.regions"))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .wrapping(text::Wrapping::None),
-        widget_card(tokens, snap.ui.tr("viewer.wm.regions"), reg_card),
+    let mut col = column![
+        action_strip,
+        divider(tokens),
+        enable_row,
+        widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.wm.regions"),
+            reg_card,
+            snap.collapsed_cards.contains("wm.regions"),
+            UiMessage::ToggleWidgetCard("wm.regions".to_string())
+        ),
     ]
-    .spacing(4)
+    .spacing(8)
     .width(Length::Fill);
-
-    let mut col = column![action_strip, divider(tokens), enable_row, regions_section].spacing(8).width(Length::Fill);
 
     // Method selector: Smart Inpaint | Auto Detect | Clone Patch | AI Inpaint (LaMa)
     let method_opts: Vec<WatermarkMethodChoice> = WatermarkMethodKind::ALL
@@ -597,21 +633,9 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         .map(|&m| WatermarkMethodChoice { method: m, label: snap.ui.tr(m.label_key()) })
         .collect();
     let sel_method = method_opts.iter().find(|c| c.method == wm.method).cloned();
-    let method_picker: Element<'a, UiMessage> = if enabled && !snap.wm_lama_downloading {
-        pick_list(method_opts, sel_method, |c| UiMessage::Watermark(WatermarkMsg::SetMethod(c.method)))
-            .width(Length::Fill)
-            .text_size(tokens.raw.font_size_sm)
-            .padding([5, 8])
-            .style(move |_, st| tokens.pick_list_style(st))
-            .menu_style(move |_| tokens.pick_menu_style())
-            .into()
-    } else {
-        text(sel_method.map_or_else(String::new, |c| c.label))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .wrapping(text::Wrapping::None)
-            .into()
-    };
+    let method_picker = themed_pick_list(tokens, method_opts, sel_method, enabled && !snap.wm_lama_downloading, |c| {
+        UiMessage::Watermark(WatermarkMsg::SetMethod(c.method))
+    });
 
     let mut method_group = column![
         column![
@@ -627,6 +651,7 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
     .spacing(8)
     .width(Length::Fill);
 
+    let mut lama_model_card: Option<Element<'a, UiMessage>> = None;
     if wm.method == WatermarkMethodKind::AiInpaint {
         let lama_header = row![
             text(snap.ui.tr("viewer.wm.lama_title"))
@@ -690,7 +715,13 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         if let Some(err) = &snap.wm_error {
             lama_card = lama_card.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
         }
-        method_group = method_group.push(widget_card(tokens, snap.ui.tr("viewer.wm.model"), lama_card));
+        lama_model_card = Some(widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.wm.model"),
+            lama_card,
+            snap.collapsed_cards.contains("wm.model"),
+            UiMessage::ToggleWidgetCard("wm.model".to_string()),
+        ));
     }
 
     method_group = method_group
@@ -746,7 +777,16 @@ pub fn watermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
         .width(Length::Fill),
     );
 
-    col = col.push(divider(tokens)).push(method_group);
+    col = col.push(widget_card_collapsible(
+        tokens,
+        snap.ui.tr("viewer.wm.method"),
+        method_group,
+        snap.collapsed_cards.contains("wm.method"),
+        UiMessage::ToggleWidgetCard("wm.method".to_string()),
+    ));
+    if let Some(card) = lama_model_card {
+        col = col.push(card);
+    }
 
     col.into()
 }

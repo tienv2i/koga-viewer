@@ -3,7 +3,7 @@
 set -euo pipefail
 
 main() {
-    local tag=v1.1.0
+    local tag=v1.2.0
     local releases=https://github.com/tienv2i/photon-image-viewer/releases
     local latest
     if (( $# > 1 )) || [[ $# == 1 && $1 != --update ]]; then

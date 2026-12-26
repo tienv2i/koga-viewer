@@ -49,3 +49,11 @@ and [references/widget-map.md](./references/widget-map.md).
 5. **Close the loop**:
    - Run `photon-dialog-verify` after any dialog/menu/popover/i18n edit.
    - Run `cargo xtask ci` before committing.
+
+## Collapsible WidgetCard headers
+
+- WidgetCards that support collapse MUST place the toggle button at the trailing edge of the header.
+- Use an upward chevron (`ChevronUp`) while the card body is collapsed.
+- Use a right-facing chevron (`ChevronRight`) while the card body is expanded.
+- Keep the title and toggle aligned in the same header row, preserve the card divider, and hide only the body when collapsed.
+- Reuse the shared `widget_card_collapsible` primitive and a stable state key for every equivalent sidebar card.

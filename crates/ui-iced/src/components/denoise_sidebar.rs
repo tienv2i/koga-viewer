@@ -3,7 +3,7 @@
 use iced::widget::{column, row, space, text};
 use iced::{Alignment, Element, Length};
 use photon_image_viewer_engine::{ButtonVariant, DenoiseMethodKind, IconId};
-use photon_image_viewer_ui_iced_kit::kit::{segmented_group, toolbar_icon_button, widget_card};
+use photon_image_viewer_ui_iced_kit::kit::{segmented_group, toolbar_icon_button, widget_card_collapsible};
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     labeled_stepper_slider_row, sidebar_footer_strip, standard_action_button,
 };
@@ -102,8 +102,6 @@ pub fn denoise_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool
             enabled,
             |v| UiMessage::Denoise(DenoiseMsg::LumaChanged(v.round().clamp(0.0, 100.0) as u8)),
             UiMessage::Denoise(DenoiseMsg::LumaRelease),
-            UiMessage::Denoise(DenoiseMsg::LumaChanged(snap.denoise_draft_luma.saturating_sub(1))),
-            UiMessage::Denoise(DenoiseMsg::LumaChanged(snap.denoise_draft_luma.saturating_add(1))),
         ),
         labeled_stepper_slider_row(
             tokens,
@@ -115,8 +113,6 @@ pub fn denoise_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool
             enabled,
             |v| UiMessage::Denoise(DenoiseMsg::ChromaChanged(v.round().clamp(0.0, 100.0) as u8)),
             UiMessage::Denoise(DenoiseMsg::ChromaRelease),
-            UiMessage::Denoise(DenoiseMsg::ChromaChanged(snap.denoise_draft_chroma.saturating_sub(1))),
-            UiMessage::Denoise(DenoiseMsg::ChromaChanged(snap.denoise_draft_chroma.saturating_add(1))),
         ),
         labeled_stepper_slider_row(
             tokens,
@@ -128,8 +124,6 @@ pub fn denoise_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool
             enabled && dn.method != DenoiseMethodKind::Despeckle,
             |v| UiMessage::Denoise(DenoiseMsg::DetailChanged(v.round().clamp(0.0, 100.0) as u8)),
             UiMessage::Denoise(DenoiseMsg::DetailRelease),
-            UiMessage::Denoise(DenoiseMsg::DetailChanged(snap.denoise_draft_detail.saturating_sub(1))),
-            UiMessage::Denoise(DenoiseMsg::DetailChanged(snap.denoise_draft_detail.saturating_add(1))),
         ),
         labeled_stepper_slider_row(
             tokens,
@@ -141,8 +135,6 @@ pub fn denoise_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool
             enabled,
             |v| UiMessage::Denoise(DenoiseMsg::StrengthChanged(v.round().clamp(0.0, 100.0) as u8)),
             UiMessage::Denoise(DenoiseMsg::StrengthRelease),
-            UiMessage::Denoise(DenoiseMsg::StrengthChanged(snap.denoise_draft_strength.saturating_sub(1))),
-            UiMessage::Denoise(DenoiseMsg::StrengthChanged(snap.denoise_draft_strength.saturating_add(1))),
         ),
     ]
     .spacing(10)
@@ -150,8 +142,20 @@ pub fn denoise_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool
 
     column![
         action_strip,
-        widget_card(tokens, snap.ui.tr("viewer.denoise.method"), method_block),
-        widget_card(tokens, snap.ui.tr("viewer.denoise.strength"), sliders),
+        widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.denoise.method"),
+            method_block,
+            snap.collapsed_cards.contains("denoise.method"),
+            UiMessage::ToggleWidgetCard("denoise.method".to_string()),
+        ),
+        widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.denoise.strength"),
+            sliders,
+            snap.collapsed_cards.contains("denoise.strength"),
+            UiMessage::ToggleWidgetCard("denoise.strength".to_string()),
+        ),
     ]
     .spacing(10)
     .width(Length::Fill)

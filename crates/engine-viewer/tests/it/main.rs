@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use image::{ImageFormat, Rgba, RgbaImage};
 use photon_image_viewer_engine_core::registry::Install;
 use photon_image_viewer_engine_core::{CommandInvocation, Session};
-use photon_image_viewer_engine_viewer::{DecodeBudget, LoadStatus, ViewerState, decode_file_with_budget, enable_async_decode};
+use photon_image_viewer_engine_viewer::{
+    DecodeBudget, LoadStatus, ViewerState, decode_file_with_budget, enable_async_decode,
+};
 use serde_json::json;
 
 fn test_session() -> Session {

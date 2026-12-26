@@ -1,6 +1,8 @@
-//! Local controller (`L6`) for the Denoise Extra Tool: manages smooth slider drafts and cached GPU previews.
+//! Local controller (`L6`) for the Denoise Extra Tool: manages smooth slider drafts and
+//! non-blocking latest-wins background previews.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use iced::widget::image::Handle;
 use photon_image_viewer_engine::{
@@ -8,12 +10,27 @@ use photon_image_viewer_engine::{
 };
 use serde_json::json;
 
+use crate::preview_worker::LatestWinsWorker;
 use crate::snapshot::{DenoiseMsg, UiSnapshot};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct DenoiseCacheKey {
     generation: u64,
     params: DenoiseParams,
+}
+
+struct DenoiseJob {
+    key: DenoiseCacheKey,
+    width: u32,
+    height: u32,
+    rgba: Arc<Vec<u8>>,
+}
+
+struct DenoiseResult {
+    key: DenoiseCacheKey,
+    width: u32,
+    height: u32,
+    rgba: Option<Vec<u8>>,
 }
 
 pub enum DenoiseAction {
@@ -31,13 +48,18 @@ pub struct DenoiseController {
     pub draft_strength: u8,
     last_image_gen: u64,
     last_synced: DenoiseState,
-    cache_key: Option<DenoiseCacheKey>,
+    submitted_key: Option<DenoiseCacheKey>,
     preview: Option<Handle>,
+    worker: LatestWinsWorker<DenoiseJob, DenoiseResult>,
 }
 
-impl Default for DenoiseController {
-    fn default() -> Self {
+impl DenoiseController {
+    pub fn new(wake_fn: Arc<dyn Fn() + Send + Sync>) -> Self {
         let d = DenoiseState::default();
+        let worker = LatestWinsWorker::new(wake_fn, |job: DenoiseJob| {
+            let rgba = denoise_rgba(job.width, job.height, job.rgba.as_ref().clone(), &job.key.params).ok();
+            DenoiseResult { key: job.key, width: job.width, height: job.height, rgba }
+        });
         Self {
             compare_original: false,
             pending_save_copy: false,
@@ -47,19 +69,19 @@ impl Default for DenoiseController {
             draft_strength: d.strength,
             last_image_gen: 0,
             last_synced: d,
-            cache_key: None,
+            submitted_key: None,
             preview: None,
+            worker,
         }
     }
-}
 
-impl DenoiseController {
     pub fn sync_into_snapshot(&mut self, snap: &mut UiSnapshot) {
         let image_gen = snap.viewer.image.as_ref().map_or(0, |img| img.generation);
         if image_gen != self.last_image_gen {
             self.last_image_gen = image_gen;
-            self.cache_key = None;
+            self.submitted_key = None;
             self.preview = None;
+            self.worker.clear();
             self.compare_original = false;
         }
         if snap.denoise != self.last_synced {
@@ -69,9 +91,14 @@ impl DenoiseController {
             self.draft_strength = snap.denoise.strength;
             self.last_synced = snap.denoise.clone();
         }
-        if snap.viewer.extra_tools_open && snap.viewer.extra_tool == ExtraToolKind::Denoise {
+        let active = snap.viewer.extra_tools_open && snap.viewer.extra_tool == ExtraToolKind::Denoise;
+        if active {
             self.rebuild_preview_if_needed(&snap.viewer, &snap.denoise);
             snap.compare_original = self.compare_original;
+        } else {
+            self.submitted_key = None;
+            self.preview = None;
+            self.worker.clear();
         }
         snap.denoise_draft_luma = self.draft_luma;
         snap.denoise_draft_chroma = self.draft_chroma;
@@ -83,7 +110,8 @@ impl DenoiseController {
     fn rebuild_preview_if_needed(&mut self, viewer: &ViewerState, st: &DenoiseState) {
         let Some(img) = &viewer.image else {
             self.preview = None;
-            self.cache_key = None;
+            self.submitted_key = None;
+            self.worker.clear();
             return;
         };
         if !st.enabled
@@ -92,8 +120,15 @@ impl DenoiseController {
             || (self.draft_luma == 0 && self.draft_chroma == 0)
         {
             self.preview = None;
-            self.cache_key = None;
+            self.submitted_key = None;
+            self.worker.clear();
             return;
+        }
+        if let Some(done) = self.worker.take_completed()
+            && done.key.generation == img.generation
+            && let Some(out) = done.rgba
+        {
+            self.preview = Some(Handle::from_rgba(done.width, done.height, out));
         }
         let params = DenoiseParams {
             method: st.method.to_codec(),
@@ -103,15 +138,16 @@ impl DenoiseController {
             strength: self.draft_strength,
         };
         let key = DenoiseCacheKey { generation: img.generation, params };
-        if self.cache_key == Some(key) {
+        if self.submitted_key == Some(key) {
             return;
         }
-        let w = img.overview_width.max(1);
-        let h = img.overview_height.max(1);
-        if let Ok(out) = denoise_rgba(w, h, img.rgba8.as_ref().clone(), &params) {
-            self.preview = Some(Handle::from_rgba(w, h, out));
-            self.cache_key = Some(key);
-        }
+        self.submitted_key = Some(key);
+        self.worker.submit(DenoiseJob {
+            key,
+            width: img.overview_width.max(1),
+            height: img.overview_height.max(1),
+            rgba: Arc::clone(&img.rgba8),
+        });
     }
 
     pub fn handle_message(&mut self, msg: DenoiseMsg, snap: &UiSnapshot) -> DenoiseAction {

@@ -237,6 +237,10 @@ fn chrome_primitives(icon: IconId, w: f32) -> Vec<IconPrimitive> {
             IconPrimitive::Segment { a: [0.36, 0.22], b: [0.66, 0.50], width: 0.11 },
             IconPrimitive::Segment { a: [0.66, 0.50], b: [0.36, 0.78], width: 0.11 },
         ],
+        IconId::ChevronUp => vec![
+            IconPrimitive::Segment { a: [0.22, 0.64], b: [0.50, 0.34], width: 0.11 },
+            IconPrimitive::Segment { a: [0.50, 0.34], b: [0.78, 0.64], width: 0.11 },
+        ],
         IconId::Minimize => vec![IconPrimitive::Segment { a: [0.22, 0.76], b: [0.78, 0.76], width: 0.11 }],
         IconId::Maximize => vec![
             IconPrimitive::Segment { a: [0.22, 0.22], b: [0.78, 0.22], width: 0.10 },

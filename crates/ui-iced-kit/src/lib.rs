@@ -9,6 +9,7 @@ pub mod overlay_tooltip;
 pub mod pill;
 pub mod quick_edit_kit;
 pub mod shader_stage;
+pub mod stepper;
 pub mod theme;
 pub mod titlebar;
 
@@ -25,7 +26,8 @@ use serde_json::Value;
 pub use image_stage::{ImageStage, TileQuad};
 pub use overlay_tooltip::overlay_safe_tooltip;
 pub use pill::{action_icon_button, floating_pill_bar, vector_icon_widget};
-pub use shader_stage::{ShaderImageStage, uses_shader_filter};
+pub use shader_stage::{ShaderImageStage, uses_shader_filter, uses_shader_stage};
+pub use stepper::{NumberStepper, number_stepper};
 pub use theme::{ThemeTokens, to_iced_color};
 pub use titlebar::{
     WindowChromeEvent, handle_window_chrome_event, unified_header_bar, unified_header_right_inset,
@@ -122,7 +124,12 @@ pub fn capture_window_screenshot_task<M: Send + 'static>(
             let outcome = match shot_opt {
                 Some(shot) => {
                     let out_path = std::path::PathBuf::from(&req.path);
-                    match photon_image_viewer_codecs::save_rgba8_png(&out_path, shot.size.width, shot.size.height, &shot.rgba) {
+                    match photon_image_viewer_codecs::save_rgba8_png(
+                        &out_path,
+                        shot.size.width,
+                        shot.size.height,
+                        &shot.rgba,
+                    ) {
                         Ok(_) => DebugScreenshotOutcome {
                             id: req.id,
                             path: req.path.clone(),

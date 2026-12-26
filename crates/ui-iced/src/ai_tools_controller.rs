@@ -2,6 +2,7 @@
 //! manages smooth slider/color drafts, interactive Canvas watermark box dragging, and cached GPU previews.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use iced::Point;
 use iced::widget::image::Handle;
@@ -17,6 +18,7 @@ use photon_image_viewer_ui_kit::{
 };
 use serde_json::json;
 
+use crate::preview_worker::LatestWinsWorker;
 use crate::snapshot::{BgRemoveMsg, UiSnapshot, WatermarkMsg};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,6 +31,51 @@ struct BgCacheKey {
 struct WmCacheKey {
     generation: u64,
     params: WatermarkRemoveParams,
+}
+
+struct BgJob {
+    generation: u64,
+    width: u32,
+    height: u32,
+    rgba: Arc<Vec<u8>>,
+    params: BgRemoveParams,
+}
+
+struct BgResult {
+    generation: u64,
+    width: u32,
+    height: u32,
+    outcome: Result<Vec<u8>, String>,
+}
+
+struct WmJob {
+    generation: u64,
+    width: u32,
+    height: u32,
+    rgba: Arc<Vec<u8>>,
+    params: WatermarkRemoveParams,
+}
+
+struct WmResult {
+    generation: u64,
+    width: u32,
+    height: u32,
+    outcome: Result<Vec<u8>, String>,
+}
+
+fn scale_radius_u8(px: u8, scale: f64) -> u8 {
+    if px == 0 {
+        return 0;
+    }
+    ((f64::from(px) * scale).round() as u8).max(1)
+}
+
+fn scale_radius_i8(px: i8, scale: f64) -> i8 {
+    if px == 0 {
+        return 0;
+    }
+    let mag = ((f64::from(px.unsigned_abs()) * scale).round() as i8).max(1);
+    if px < 0 { -mag } else { mag }
 }
 
 pub enum AiToolAction {
@@ -73,18 +120,30 @@ pub struct AiToolsController {
     active_wm_drag: Option<(usize, CropDragHandle)>,
     wm_drag_start: Point,
     wm_drag_initial: [u32; 4],
-    // Caches
+    // Caches & latest-wins background workers
     last_image_gen: u64,
     last_bg_synced: BgRemoveState,
     last_wm_synced: WatermarkState,
     bg_key: Option<BgCacheKey>,
     bg_preview: Option<Handle>,
+    bg_worker: LatestWinsWorker<BgJob, BgResult>,
     wm_key: Option<WmCacheKey>,
     wm_preview: Option<Handle>,
+    wm_worker: LatestWinsWorker<WmJob, WmResult>,
 }
 
-impl Default for AiToolsController {
-    fn default() -> Self {
+impl AiToolsController {
+    pub fn new(wake_fn: Arc<dyn Fn() + Send + Sync>) -> Self {
+        let bg_worker = LatestWinsWorker::new(Arc::clone(&wake_fn), |job: BgJob| {
+            let outcome = remove_background_rgba(job.width, job.height, job.rgba.as_ref().clone(), &job.params)
+                .map_err(|e| e.to_string());
+            BgResult { generation: job.generation, width: job.width, height: job.height, outcome }
+        });
+        let wm_worker = LatestWinsWorker::new(wake_fn, |job: WmJob| {
+            let outcome = remove_watermarks_rgba(job.width, job.height, job.rgba.as_ref().clone(), &job.params)
+                .map_err(|e| e.to_string());
+            WmResult { generation: job.generation, width: job.width, height: job.height, outcome }
+        });
         Self {
             model_downloaded: is_onnx_model_downloaded(RembgModel::default()),
             model_downloading: false,
@@ -116,13 +175,12 @@ impl Default for AiToolsController {
             last_wm_synced: WatermarkState::default(),
             bg_key: None,
             bg_preview: None,
+            bg_worker,
             wm_key: None,
             wm_preview: None,
+            wm_worker,
         }
     }
-}
-
-impl AiToolsController {
     pub fn is_wm_dragging(&self) -> bool {
         self.active_wm_drag.is_some()
     }
@@ -137,6 +195,12 @@ impl AiToolsController {
                 self.compare_original = false;
                 self.active_wm_drag = None;
                 self.wm_hover_handle = None;
+                self.bg_key = None;
+                self.bg_preview = None;
+                self.bg_worker.clear();
+                self.wm_key = None;
+                self.wm_preview = None;
+                self.wm_worker.clear();
             }
             if gen_changed || bg_changed {
                 self.last_bg_synced = snap.bg_remove.clone();
@@ -164,9 +228,11 @@ impl AiToolsController {
             self.last_image_gen = 0;
             self.bg_key = None;
             self.bg_preview = None;
+            self.bg_worker.clear();
             self.bg_error = None;
             self.wm_key = None;
             self.wm_preview = None;
+            self.wm_worker.clear();
             self.active_wm_drag = None;
             self.wm_hover_handle = None;
         }
@@ -193,8 +259,8 @@ impl AiToolsController {
         if snap.viewer.extra_tools_open && snap.viewer.extra_tool == ExtraToolKind::AiWatermarkRemover {
             snap.crop_hover_handle = self.active_wm_drag.map(|(_, h)| h).or(self.wm_hover_handle);
         }
-        if snap.viewer.extra_tool == ExtraToolKind::AiBackgroundRemover
-            || snap.viewer.extra_tool == ExtraToolKind::AiWatermarkRemover
+        if snap.viewer.extra_tools_open
+            && matches!(snap.viewer.extra_tool, ExtraToolKind::AiBackgroundRemover | ExtraToolKind::AiWatermarkRemover)
         {
             snap.compare_original = self.compare_original;
         }
@@ -206,6 +272,7 @@ impl AiToolsController {
         let Some(img) = &viewer.image else {
             self.bg_key = None;
             self.bg_preview = None;
+            self.bg_worker.clear();
             return;
         };
         if !viewer.extra_tools_open
@@ -215,13 +282,29 @@ impl AiToolsController {
         {
             self.bg_key = None;
             self.bg_preview = None;
+            self.bg_worker.clear();
             self.bg_error = None;
             return;
         }
         if bg.engine == BgEngineKind::Onnx && !self.model_downloaded {
             self.bg_key = None;
             self.bg_preview = None;
+            self.bg_worker.clear();
             return;
+        }
+        if let Some(done) = self.bg_worker.take_completed()
+            && done.generation == img.generation
+        {
+            match done.outcome {
+                Ok(out) => {
+                    self.bg_preview = Some(Handle::from_rgba(done.width, done.height, out));
+                    self.bg_error = None;
+                }
+                Err(err) => {
+                    self.bg_preview = None;
+                    self.bg_error = Some(err);
+                }
+            }
         }
         let mut live = bg.to_params();
         live.tolerance = self.bg_draft_tolerance;
@@ -237,23 +320,29 @@ impl AiToolsController {
         }
         let ov_w = img.overview_width.max(1);
         let ov_h = img.overview_height.max(1);
-        match remove_background_rgba(ov_w, ov_h, img.rgba8.as_ref().clone(), &live) {
-            Ok(out) => {
-                self.bg_preview = Some(Handle::from_rgba(ov_w, ov_h, out));
-                self.bg_error = None;
-            }
-            Err(err) => {
-                self.bg_preview = None;
-                self.bg_error = Some(err.to_string());
-            }
-        }
+        let scale = (f64::from(ov_w) / f64::from(img.width.max(1)))
+            .min(f64::from(ov_h) / f64::from(img.height.max(1)))
+            .min(1.0);
+        let mut ov_params = live;
+        ov_params.feather_px = scale_radius_u8(ov_params.feather_px, scale);
+        ov_params.edge_shift = scale_radius_i8(ov_params.edge_shift, scale);
+        ov_params.blur_radius = scale_radius_u8(ov_params.blur_radius, scale);
+
         self.bg_key = Some(key);
+        self.bg_worker.submit(BgJob {
+            generation: img.generation,
+            width: ov_w,
+            height: ov_h,
+            rgba: Arc::clone(&img.rgba8),
+            params: ov_params,
+        });
     }
 
     fn refresh_wm_preview(&mut self, viewer: &ViewerState, wm: &WatermarkState) {
         let Some(img) = &viewer.image else {
             self.wm_key = None;
             self.wm_preview = None;
+            self.wm_worker.clear();
             return;
         };
         if !viewer.extra_tools_open
@@ -264,13 +353,29 @@ impl AiToolsController {
         {
             self.wm_key = None;
             self.wm_preview = None;
+            self.wm_worker.clear();
             self.wm_error = None;
             return;
         }
         if wm.method == WatermarkMethodKind::AiInpaint && !self.lama_downloaded {
             self.wm_key = None;
             self.wm_preview = None;
+            self.wm_worker.clear();
             return;
+        }
+        if let Some(done) = self.wm_worker.take_completed()
+            && done.generation == img.generation
+        {
+            match done.outcome {
+                Ok(out) => {
+                    self.wm_preview = Some(Handle::from_rgba(done.width, done.height, out));
+                    self.wm_error = None;
+                }
+                Err(err) => {
+                    self.wm_preview = None;
+                    self.wm_error = Some(err);
+                }
+            }
         }
         let mut live = wm.to_params();
         live.regions = self.wm_draft_regions.iter().copied().map(WatermarkRegion::from).collect();
@@ -286,24 +391,23 @@ impl AiToolsController {
         let ov_h = img.overview_height.max(1);
         let sx = f64::from(ov_w) / f64::from(img.width.max(1));
         let sy = f64::from(ov_h) / f64::from(img.height.max(1));
+        let scale = sx.min(sy).min(1.0);
         let mut ov_params = live;
+        ov_params.feather_px = scale_radius_u8(ov_params.feather_px, scale);
         for r in &mut ov_params.regions {
             r.x = (f64::from(r.x) * sx).round() as u32;
             r.y = (f64::from(r.y) * sy).round() as u32;
             r.width = ((f64::from(r.width) * sx).round() as u32).max(2);
             r.height = ((f64::from(r.height) * sy).round() as u32).max(2);
         }
-        match remove_watermarks_rgba(ov_w, ov_h, img.rgba8.as_ref().clone(), &ov_params) {
-            Ok(out) => {
-                self.wm_preview = Some(Handle::from_rgba(ov_w, ov_h, out));
-                self.wm_error = None;
-            }
-            Err(err) => {
-                self.wm_preview = None;
-                self.wm_error = Some(err.to_string());
-            }
-        }
         self.wm_key = Some(key);
+        self.wm_worker.submit(WmJob {
+            generation: img.generation,
+            width: ov_w,
+            height: ov_h,
+            rgba: Arc::clone(&img.rgba8),
+            params: ov_params,
+        });
     }
 
     fn active_wm_screen_rect(

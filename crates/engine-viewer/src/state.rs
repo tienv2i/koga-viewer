@@ -39,21 +39,39 @@ pub struct LoadedImage {
 #[serde(rename_all = "snake_case")]
 pub enum ExtraToolKind {
     #[default]
-    QuickEdit,
+    Transform,
+    Crop,
+    Resize,
     Denoise,
+    ColorAdjustments,
     AiBackgroundRemover,
     AiWatermarkRemover,
     GeminiLogoRemover,
 }
 
 impl ExtraToolKind {
-    pub const ALL: &'static [Self] =
-        &[Self::QuickEdit, Self::Denoise, Self::AiBackgroundRemover, Self::AiWatermarkRemover, Self::GeminiLogoRemover];
+    pub const ALL: &'static [Self] = &[
+        Self::Transform,
+        Self::Crop,
+        Self::Resize,
+        Self::Denoise,
+        Self::ColorAdjustments,
+        Self::AiBackgroundRemover,
+        Self::AiWatermarkRemover,
+        Self::GeminiLogoRemover,
+    ];
+
+    pub const fn is_quick_edit(self) -> bool {
+        matches!(self, Self::Transform | Self::Crop | Self::Resize)
+    }
 
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::QuickEdit => "quick_edit",
+            Self::Transform => "transform",
+            Self::Crop => "crop",
+            Self::Resize => "resize",
             Self::Denoise => "denoise",
+            Self::ColorAdjustments => "color_adjustments",
             Self::AiBackgroundRemover => "ai_bg_remover",
             Self::AiWatermarkRemover => "ai_watermark_remover",
             Self::GeminiLogoRemover => "gemini_logo_remover",
@@ -62,8 +80,11 @@ impl ExtraToolKind {
 
     pub const fn label_key(self) -> &'static str {
         match self {
-            Self::QuickEdit => "viewer.extra_tools.quick_edit",
+            Self::Transform => "viewer.edit.tab.transform",
+            Self::Crop => "viewer.edit.tab.crop",
+            Self::Resize => "viewer.edit.tab.resize",
             Self::Denoise => "viewer.extra_tools.denoise",
+            Self::ColorAdjustments => "viewer.extra_tools.color_adjustments",
             Self::AiBackgroundRemover => "viewer.extra_tools.ai_bg_remover",
             Self::AiWatermarkRemover => "viewer.extra_tools.ai_watermark_remover",
             Self::GeminiLogoRemover => "viewer.extra_tools.gemini_logo_remover",
@@ -72,8 +93,11 @@ impl ExtraToolKind {
 
     pub fn from_id(raw: &str) -> Option<Self> {
         match raw.trim().to_ascii_lowercase().as_str() {
-            "quick_edit" => Some(Self::QuickEdit),
+            "transform" | "quick_edit" => Some(Self::Transform),
+            "crop" => Some(Self::Crop),
+            "resize" => Some(Self::Resize),
             "denoise" | "image_denoise" => Some(Self::Denoise),
+            "color_adjustments" | "color_adjust" => Some(Self::ColorAdjustments),
             "ai_bg_remover" | "ai_background_remover" => Some(Self::AiBackgroundRemover),
             "ai_watermark_remover" => Some(Self::AiWatermarkRemover),
             "gemini_logo_remover" => Some(Self::GeminiLogoRemover),
@@ -135,7 +159,7 @@ impl Default for ViewerState {
             filmstrip: false,
             fullscreen: false,
             extra_tools_open: false,
-            extra_tool: ExtraToolKind::QuickEdit,
+            extra_tool: ExtraToolKind::Transform,
             just_saved_tool: None,
             open_request_seq: 0,
             last_canvas_size: [1080.0, 620.0],

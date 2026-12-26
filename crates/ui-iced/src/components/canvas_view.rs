@@ -1,13 +1,12 @@
 use iced::widget::{center, column, container, mouse_area, responsive, row, scrollable, space, stack, text};
 use iced::{Alignment, Element, Length, Padding, Point, Rectangle, Size, mouse};
 use photon_image_viewer_engine::{
-    EDGE_NAV_ZONE_WIDTH, ExtraToolKind, IconId, LoadStatus, QuickEditTab, TILE_CONTENT_PX, choose_lod,
-    compute_edge_nav_overlap,
+    EDGE_NAV_ZONE_WIDTH, ExtraToolKind, IconId, LoadStatus, TILE_CONTENT_PX, choose_lod, compute_edge_nav_overlap,
 };
 use photon_image_viewer_ui_iced_kit::image_stage::{ImageStage, TileQuad};
 use photon_image_viewer_ui_iced_kit::kit::{divider, edge_nav_pill, themed_toolbar, thumb_tile_button};
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{CropOverlay, RegionBoxOverlay};
-use photon_image_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_filter};
+use photon_image_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_stage};
 use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 use photon_image_viewer_ui_kit::CropDragHandle;
 
@@ -95,16 +94,18 @@ fn render_canvas<'a>(
         .into()
 }
 
-fn stage_element<'a>(stage: ImageStage) -> Element<'a, UiMessage> {
-    if uses_shader_filter(stage.preview_filter) {
+fn stage_element<'a>(stage: ImageStage, color_adjust: Option<[f32; 12]>) -> Element<'a, UiMessage> {
+    if uses_shader_stage(stage.preview_filter, color_adjust) {
         ShaderImageStage {
             overview: stage.overview,
             draw_w: stage.draw_w,
             draw_h: stage.draw_h,
             pan: stage.pan,
             rad: stage.rad,
+            zoom: stage.zoom,
             tiles: stage.tiles,
             preview_filter: stage.preview_filter,
+            color_adjust,
         }
         .into_element()
     } else {
@@ -131,7 +132,10 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             ExtraToolKind::GeminiLogoRemover => snap.gemini_preview_handle.as_ref(),
             ExtraToolKind::AiBackgroundRemover => snap.bg_preview_handle.as_ref(),
             ExtraToolKind::AiWatermarkRemover => snap.wm_preview_handle.as_ref(),
-            ExtraToolKind::QuickEdit => None,
+            ExtraToolKind::ColorAdjustments
+            | ExtraToolKind::Transform
+            | ExtraToolKind::Crop
+            | ExtraToolKind::Resize => None,
         }
     } else {
         None
@@ -141,16 +145,19 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         let zoom = snap.viewer.effective_zoom(bounds.width, bounds.height);
         let draw_w = (img.width as f32) * zoom;
         let draw_h = (img.height as f32) * zoom;
-        let stage = stage_element(ImageStage {
-            overview: ai_handle.clone(),
-            draw_w,
-            draw_h,
-            pan: snap.viewer.pan,
-            rad: snap.viewer.rotation_deg.to_radians(),
-            zoom,
-            tiles: Vec::new(),
-            preview_filter: snap.ui.preview_filter,
-        });
+        let stage = stage_element(
+            ImageStage {
+                overview: ai_handle.clone(),
+                draw_w,
+                draw_h,
+                pan: snap.viewer.pan,
+                rad: snap.viewer.rotation_deg.to_radians(),
+                zoom,
+                tiles: Vec::new(),
+                preview_filter: snap.ui.preview_filter,
+            },
+            None,
+        );
         return container(stage)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -160,7 +167,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
     }
 
     if snap.viewer.extra_tools_open
-        && snap.viewer.extra_tool == ExtraToolKind::QuickEdit
+        && snap.viewer.extra_tool.is_quick_edit()
         && let Some((pw, ph, preview_handle)) = &snap.edit_preview_handle
     {
         let zoom = if snap.viewer.fit_mode {
@@ -172,16 +179,19 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         };
         let draw_w = (*pw).max(1) as f32 * zoom;
         let draw_h = (*ph).max(1) as f32 * zoom;
-        let stage = stage_element(ImageStage {
-            overview: preview_handle.clone(),
-            draw_w,
-            draw_h,
-            pan: snap.viewer.pan,
-            rad: snap.viewer.rotation_deg.to_radians(),
-            zoom,
-            tiles: Vec::new(),
-            preview_filter: snap.ui.preview_filter,
-        });
+        let stage = stage_element(
+            ImageStage {
+                overview: preview_handle.clone(),
+                draw_w,
+                draw_h,
+                pan: snap.viewer.pan,
+                rad: snap.viewer.rotation_deg.to_radians(),
+                zoom,
+                tiles: Vec::new(),
+                preview_filter: snap.ui.preview_filter,
+            },
+            None,
+        );
         return container(stage)
             .width(Length::Fill)
             .height(Length::Fill)
@@ -223,16 +233,19 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
         }
     }
 
-    let stage = stage_element(ImageStage {
-        overview: handle,
-        draw_w,
-        draw_h,
-        pan: snap.viewer.pan,
-        rad,
-        zoom,
-        tiles,
-        preview_filter: snap.ui.preview_filter,
-    });
+    let stage = stage_element(
+        ImageStage {
+            overview: handle,
+            draw_w,
+            draw_h,
+            pan: snap.viewer.pan,
+            rad,
+            zoom,
+            tiles,
+            preview_filter: snap.ui.preview_filter,
+        },
+        snap.color_adjust_shader_params,
+    );
 
     container(stage).width(Length::Fill).height(Length::Fill).clip(true).style(move |_| tokens.canvas_style()).into()
 }
@@ -283,11 +296,11 @@ fn collect_visible_tiles(
 
 fn render_placeholder<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot) -> Element<'a, UiMessage> {
     let inner: Element<'a, UiMessage> = match snap.viewer.load_status {
-        LoadStatus::Loading => text(snap.ui.tr("viewer.canvas.decoding")).size(16).into(),
+        LoadStatus::Loading => text(snap.ui.tr("viewer.canvas.decoding")).size(tokens.raw.font_size_lg).into(),
         LoadStatus::Error => {
             let err = snap.viewer.load_error.as_deref().unwrap_or("");
             column![
-                text(snap.ui.tr("viewer.canvas.error_title")).size(16).color(tokens.danger),
+                text(snap.ui.tr("viewer.canvas.error_title")).size(tokens.raw.font_size_lg).color(tokens.danger),
                 text(err).size(tokens.raw.font_size_sm).color(tokens.text_muted),
             ]
             .spacing(6)
@@ -295,7 +308,7 @@ fn render_placeholder<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot) -> Element<
             .into()
         }
         LoadStatus::Idle | LoadStatus::Ready => column![
-            text(snap.ui.tr("viewer.canvas.empty_title")).size(16),
+            text(snap.ui.tr("viewer.canvas.empty_title")).size(tokens.raw.font_size_lg),
             text(snap.ui.tr("viewer.canvas.empty_hint")).size(tokens.raw.font_size_sm).color(tokens.text_muted),
         ]
         .spacing(6)
@@ -306,11 +319,7 @@ fn render_placeholder<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot) -> Element<
 }
 
 fn render_crop_overlay<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Size) -> Option<Element<'a, UiMessage>> {
-    if !snap.viewer.extra_tools_open
-        || snap.viewer.extra_tool != ExtraToolKind::QuickEdit
-        || snap.edit_tab != QuickEditTab::Crop
-        || snap.compare_original
-    {
+    if !snap.viewer.extra_tools_open || snap.viewer.extra_tool != ExtraToolKind::Crop || snap.compare_original {
         return None;
     }
     let img = snap.viewer.image.as_ref()?;
@@ -365,7 +374,10 @@ fn render_gemini_region_overlay<'a>(
     let roi = snap
         .gemini_report
         .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
-        .map_or_else(|| photon_image_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params), |r| r.rect);
+        .map_or_else(
+            || photon_image_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params),
+            |r| r.rect,
+        );
 
     let rect = Rectangle::new(
         Point::new(img_x + roi.x as f32 * zoom, img_y + roi.y as f32 * zoom),
@@ -415,7 +427,7 @@ fn render_edge_nav<'a>(
 ) -> Option<Element<'a, UiMessage>> {
     if snap.is_ui_locked()
         || !snap.ui.show_viewer_controls
-        || (snap.viewer.extra_tools_open && snap.viewer.extra_tool == ExtraToolKind::QuickEdit)
+        || (snap.viewer.extra_tools_open && snap.viewer.extra_tool.is_quick_edit())
         || snap.viewer.playlist.len() <= 1
         || bounds.width < EDGE_NAV_ZONE_WIDTH * 2.5
     {

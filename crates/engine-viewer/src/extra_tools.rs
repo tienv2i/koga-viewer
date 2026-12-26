@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::bg_remove::{BgEngineKind, BgRemoveState};
+use crate::color_adjust::ColorAdjustState;
 use crate::denoise::DenoiseState;
 use crate::gemini::{GeminiModeKind, GeminiWatermarkState};
 use crate::quick_edit::QuickEditState;
@@ -32,6 +33,13 @@ pub fn sync_extra_tool_activation(s: &mut Session) {
         if baked(ExtraToolKind::Denoise) {
             dn.saved = true;
             dn.preview_baked = true;
+        }
+    }
+    if let Ok(ca) = s.slot_mut::<ColorAdjustState>() {
+        ca.enabled = open && tool == ExtraToolKind::ColorAdjustments;
+        if baked(ExtraToolKind::ColorAdjustments) {
+            ca.saved = true;
+            ca.preview_baked = true;
         }
     }
     if let Ok(bg) = s.slot_mut::<BgRemoveState>() {
@@ -68,6 +76,9 @@ pub fn reset_extra_tool_states(s: &mut Session) {
     if let Ok(dn) = s.slot_mut::<DenoiseState>() {
         *dn = DenoiseState::default();
     }
+    if let Ok(ca) = s.slot_mut::<ColorAdjustState>() {
+        *ca = ColorAdjustState::default();
+    }
     if let Ok(gm) = s.slot_mut::<GeminiWatermarkState>() {
         *gm = GeminiWatermarkState::default();
     }
@@ -92,7 +103,9 @@ pub fn has_unsaved_extra_tool_changes(s: &Session) -> bool {
         return false;
     };
     match v.extra_tool {
-        ExtraToolKind::QuickEdit => s.slot::<QuickEditState>().is_ok_and(|qe| qe.is_dirty(img.width, img.height)),
+        ExtraToolKind::Transform | ExtraToolKind::Crop | ExtraToolKind::Resize => {
+            s.slot::<QuickEditState>().is_ok_and(|qe| qe.is_dirty(img.width, img.height))
+        }
         ExtraToolKind::Denoise => s.slot::<DenoiseState>().is_ok_and(DenoiseState::is_modified),
         ExtraToolKind::AiBackgroundRemover => s.slot::<BgRemoveState>().is_ok_and(|bg| {
             bg.enabled
@@ -105,6 +118,9 @@ pub fn has_unsaved_extra_tool_changes(s: &Session) -> bool {
                 && !wm.regions.is_empty()
                 && (wm.method != WatermarkMethodKind::AiInpaint || is_lama_model_downloaded())
         }),
+        ExtraToolKind::ColorAdjustments => {
+            s.slot::<crate::color_adjust::ColorAdjustState>().is_ok_and(|st| st.is_modified())
+        }
         ExtraToolKind::GeminiLogoRemover => s.slot::<GeminiWatermarkState>().is_ok_and(|gm| {
             if !gm.enabled || gm.saved {
                 return false;
@@ -209,11 +225,12 @@ pub(crate) fn cmd_resolve_unsaved(s: &mut Session, params: &Value) -> Result<Val
         "save" => {
             let tool = s.slot::<ViewerState>()?.extra_tool;
             let save_cmd = match tool {
-                ExtraToolKind::QuickEdit => "viewer.edit.save",
+                ExtraToolKind::Transform | ExtraToolKind::Crop | ExtraToolKind::Resize => "viewer.edit.save",
                 ExtraToolKind::Denoise => "viewer.denoise.save",
                 ExtraToolKind::AiBackgroundRemover => "viewer.bg.save",
                 ExtraToolKind::AiWatermarkRemover => "viewer.watermark.save",
                 ExtraToolKind::GeminiLogoRemover => "viewer.gemini.save",
+                ExtraToolKind::ColorAdjustments => "viewer.colorAdjust.saveOverwrite",
             };
             let _ = s.execute(CommandInvocation::new(save_cmd, json!({})))?;
         }

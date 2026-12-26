@@ -1,8 +1,10 @@
 //! `iced` + `wgpu` viewer shell (`L6`) with single embedded Noto Sans font (no system `fontdb`).
 
 mod ai_tools_controller;
+mod color_adjust_controller;
 pub mod components;
 mod denoise_controller;
+mod preview_worker;
 mod quick_edit_controller;
 pub mod snapshot;
 
@@ -46,6 +48,7 @@ use photon_image_viewer_ui_kit::{
 use serde_json::json;
 
 use crate::ai_tools_controller::{AiSaveTarget, AiToolAction, AiToolsController};
+use crate::color_adjust_controller::{ColorAdjustAction, ColorAdjustController};
 use crate::denoise_controller::{DenoiseAction, DenoiseController};
 use crate::quick_edit_controller::{QuickEditAction, QuickEditController};
 use crate::snapshot::{
@@ -85,7 +88,7 @@ pub fn run_gui(
     });
     let thumb_coord = Arc::new(ThumbnailCoordinator::new(Arc::clone(&wake_fn)));
     let session = Arc::new(Mutex::new(Session::viewer_desktop()));
-    enable_async_decode(&session, wake_fn);
+    enable_async_decode(&session, Arc::clone(&wake_fn));
     if let Some(path) = initial_file
         && let Ok(mut guard) = session.lock()
     {
@@ -103,6 +106,7 @@ pub fn run_gui(
             GuiApp::boot(
                 Arc::clone(&session),
                 Arc::clone(&wake_tx_slot),
+                Arc::clone(&wake_fn),
                 Arc::clone(&thumb_coord),
                 control_port,
                 has_initial_file,
@@ -162,6 +166,7 @@ struct GuiApp {
     sidebar_resize_cursor: Option<Point>,
     quick_edit: QuickEditController,
     denoise: DenoiseController,
+    color_adjust: ColorAdjustController,
     ai_tools: AiToolsController,
     last_dialog_id: Option<u64>,
     system_dialogs: SystemDialogManager,
@@ -184,6 +189,7 @@ impl GuiApp {
     fn boot(
         session: SharedSession,
         wake_tx_slot: Arc<Mutex<Option<iced::futures::channel::mpsc::Sender<u64>>>>,
+        wake_fn: Arc<dyn Fn() + Send + Sync>,
         thumb_coord: Arc<ThumbnailCoordinator>,
         control_port: u16,
         has_initial_file: bool,
@@ -244,8 +250,9 @@ impl GuiApp {
             sidebar_resizing: false,
             sidebar_resize_cursor: None,
             quick_edit: QuickEditController::default(),
-            denoise: DenoiseController::default(),
-            ai_tools: AiToolsController::default(),
+            denoise: DenoiseController::new(Arc::clone(&wake_fn)),
+            color_adjust: ColorAdjustController::default(),
+            ai_tools: AiToolsController::new(wake_fn),
             last_dialog_id,
             system_dialogs: SystemDialogManager::new(),
             system_clipboard: SystemClipboard::new(),
@@ -339,6 +346,7 @@ impl GuiApp {
         match msg {
             UiMessage::RpcWakeReady(tx) => self.start_control_server(tx),
             UiMessage::EngineUpdated(_) => self.sync_from_engine(),
+            UiMessage::ToggleWidgetCard(id) => self.handle_toggle_widget_card(id, locked),
             UiMessage::Kit(ev) => self.handle_kit_event(ev, locked),
             UiMessage::QuickEdit(msg) => {
                 if locked {
@@ -363,6 +371,7 @@ impl GuiApp {
                 let action = self.denoise.handle_message(msg, &self.snapshot);
                 self.execute_denoise_action(action)
             }
+            UiMessage::ColorAdjust(msg) => self.handle_color_adjust_message(msg, locked),
             UiMessage::BgRemove(msg) => {
                 if locked {
                     return Task::none();
@@ -684,6 +693,40 @@ impl GuiApp {
         }
     }
 
+    fn handle_toggle_widget_card(&mut self, id: String, locked: bool) -> Task<UiMessage> {
+        if !locked && !self.snapshot.collapsed_cards.insert(id.clone()) {
+            self.snapshot.collapsed_cards.remove(&id);
+        }
+        Task::none()
+    }
+
+    fn handle_color_adjust_message(&mut self, msg: snapshot::ColorAdjustMsg, locked: bool) -> Task<UiMessage> {
+        if locked {
+            return Task::none();
+        }
+        self.dismiss_menus();
+        let action = self.color_adjust.handle_message(msg, &self.snapshot);
+        self.execute_color_adjust_action(action)
+    }
+
+    fn execute_color_adjust_action(&mut self, action: ColorAdjustAction) -> Task<UiMessage> {
+        match action {
+            ColorAdjustAction::None => {
+                self.color_adjust.sync_into_snapshot(&mut self.snapshot);
+                Task::none()
+            }
+            ColorAdjustAction::Dispatch(ctrl, cmd) => self.dispatch_gui("win:1".to_string(), ctrl, cmd),
+            ColorAdjustAction::OpenSaveCopyDialog { suggested_path, format } => {
+                if let Some(id) = self.system_dialogs.begin(SystemDialogKind::SaveFile) {
+                    self.color_adjust.pending_save_copy = true;
+                    let spec = SystemDialogSpec::viewer_export(&suggested_path, &format);
+                    return Task::perform(run_save_file_async(id, spec), UiMessage::FilePicked);
+                }
+                Task::none()
+            }
+        }
+    }
+
     fn execute_ai_tool_action(&mut self, action: AiToolAction) -> Task<UiMessage> {
         match action {
             AiToolAction::None => {
@@ -765,7 +808,9 @@ impl GuiApp {
                             Err(_) => (w, h, rgba_arc.as_ref().clone()),
                         }
                     }
-                    ExtraToolKind::QuickEdit if quick_edit.is_dirty(w, h) => {
+                    ExtraToolKind::Transform | ExtraToolKind::Crop | ExtraToolKind::Resize
+                        if quick_edit.is_dirty(w, h) =>
+                    {
                         match apply_quick_edit_rgba(w, h, rgba_arc.as_ref().clone(), &quick_edit.to_pipeline()) {
                             Ok((ew, eh, px)) => (ew, eh, px),
                             Err(_) => (w, h, rgba_arc.as_ref().clone()),
@@ -852,6 +897,17 @@ impl GuiApp {
                         };
                         let cmd = CommandInvocation::new(cmd_id, json!({ "path": path.to_string_lossy() }));
                         return self.dispatch_gui("win:1".to_string(), ctrl.to_string(), cmd);
+                    }
+                    return Task::none();
+                }
+                if self.color_adjust.pending_save_copy {
+                    self.color_adjust.pending_save_copy = false;
+                    if let Some(path) = res.path {
+                        let cmd = CommandInvocation::new(
+                            "viewer.colorAdjust.saveCopy",
+                            json!({ "path": path.to_string_lossy() }),
+                        );
+                        return self.dispatch_gui("win:1".to_string(), "color_adjust.save_copy".to_string(), cmd);
                     }
                     return Task::none();
                 }
@@ -1282,6 +1338,7 @@ impl GuiApp {
                     m.initial_top_left(avail, [m.card_width.min(cap_w), cap_h.min(440.0)])
                 });
             }
+            let prev_collapsed = std::mem::take(&mut self.snapshot.collapsed_cards);
             self.snapshot = UiSnapshot::from_session(
                 &guard,
                 prev_handle,
@@ -1291,12 +1348,14 @@ impl GuiApp {
                 self.dialog_pos,
                 self.dialog_size,
             );
+            self.snapshot.collapsed_cards = prev_collapsed;
             self.snapshot.context_menu = self.context_menu;
             self.snapshot.app_menu_open = self.app_menu_open;
         }
         self.sync_local_thumbnails();
         self.quick_edit.sync_into_snapshot(&mut self.snapshot);
         self.denoise.sync_into_snapshot(&mut self.snapshot);
+        self.color_adjust.sync_into_snapshot(&mut self.snapshot);
         self.ai_tools.sync_into_snapshot(&mut self.snapshot);
         if self.decode_ms.is_none() && self.snapshot.viewer.load_status == LoadStatus::Ready {
             self.decode_ms = Some(self.start_time.elapsed().as_secs_f64() * 1000.0);
@@ -1593,7 +1652,11 @@ fn is_tile_near_viewport(
     x1 >= -margin && x0 <= canvas[0] + margin && y1 >= -margin && y0 <= canvas[1] + margin
 }
 
-fn slice_unpadded_tile(mip: &photon_image_viewer_engine::MipLevel, tile_x: u32, tile_y: u32) -> Option<(u32, u32, Vec<u8>)> {
+fn slice_unpadded_tile(
+    mip: &photon_image_viewer_engine::MipLevel,
+    tile_x: u32,
+    tile_y: u32,
+) -> Option<(u32, u32, Vec<u8>)> {
     let sx = tile_x.checked_mul(TILE_CONTENT_PX)?;
     let sy = tile_y.checked_mul(TILE_CONTENT_PX)?;
     if sx >= mip.width || sy >= mip.height {

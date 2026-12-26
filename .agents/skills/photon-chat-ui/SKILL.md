@@ -29,3 +29,11 @@ Use **WidgetCard** for a related group of controls in a settings panel, drawer, 
 Reuse `photon_chat.ui_kit.WidgetCard` with `collapsible=False` for fixed groups. Set the title through `title_label`, status through `set_badge()`, actions through `actions_layout` and the form grid through `content_layout`. Reuse the built-in divider. Use theme tokens, 28 px form controls and 10 px card radii. Keep GUI imports within the project's layer rules.
 
 See [ChatPane and RoomModePopover](../../../src/photon_chat/ui/chat_pane.py) for the composer and quick settings. Keep a single Full toolbar, allow its groups to wrap, and open only one popover at a time. Keep related options together. Show search inside the Model card and close the current popover before opening a separate manager. Follow the project screenshot audit and UI Guardian workflow for UI changes.
+
+## Collapsible WidgetCard headers
+
+- WidgetCards that support collapse MUST place the toggle button at the trailing edge of the header.
+- Use an upward chevron (`ChevronUp`) while the card body is collapsed.
+- Use a right-facing chevron (`ChevronRight`) while the card body is expanded.
+- Keep the title and toggle aligned in the same header row, preserve the card divider, and hide only the body when collapsed.
+- Reuse the shared `widget_card_collapsible` primitive and a stable state key for every equivalent sidebar card.

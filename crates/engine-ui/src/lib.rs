@@ -162,6 +162,7 @@ pub enum IconId {
     Settings = 18,
     ChevronLeft = 19,
     ChevronRight = 20,
+    ChevronUp = 200,
     Minimize = 21,
     Maximize = 22,
     Close = 23,

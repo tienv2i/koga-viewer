@@ -444,7 +444,8 @@ mod tests {
     }
 
     #[test]
-    fn removes_porter_duff_sparkle_on_transparent_background_with_opaque_edge() -> photon_image_viewer_engine_core::Result<()> {
+    fn removes_porter_duff_sparkle_on_transparent_background_with_opaque_edge()
+    -> photon_image_viewer_engine_core::Result<()> {
         let (w, h) = (256u32, 256u32);
         // Transparent background carrying arbitrary non-zero hidden RGB (like real Gemini PNGs).
         let mut original = [125u8, 122, 120, 0].repeat((w * h) as usize);

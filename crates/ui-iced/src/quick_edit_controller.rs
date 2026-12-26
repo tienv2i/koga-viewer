@@ -170,8 +170,18 @@ impl QuickEditController {
             self.crop_hover_handle = None;
         }
 
+        match snap.viewer.extra_tool {
+            ExtraToolKind::Transform => self.tab = QuickEditTab::Transform,
+            ExtraToolKind::Crop => self.tab = QuickEditTab::Crop,
+            ExtraToolKind::Resize => self.tab = QuickEditTab::Resize,
+            _ => {}
+        }
         snap.edit_tab = self.tab;
-        snap.compare_original = self.compare_original;
+        if snap.viewer.extra_tools_open
+            && (snap.viewer.extra_tool.is_quick_edit() || snap.viewer.extra_tool == ExtraToolKind::GeminiLogoRemover)
+        {
+            snap.compare_original = self.compare_original;
+        }
         snap.crop_form = self.crop_form.clone();
         snap.resize_form = self.resize_form.clone();
         snap.pad_texts = self.pad_texts.clone();
@@ -193,11 +203,7 @@ impl QuickEditController {
 
     /// Computes `[crop_x, crop_y, crop_w, crop_h]` in canvas coordinates and active `zoom` for Crop mode.
     fn crop_screen_rect(&self, snap: &UiSnapshot, canvas_size: [f32; 2]) -> Option<([f32; 4], f32, u32, u32)> {
-        if !snap.viewer.extra_tools_open
-            || snap.viewer.extra_tool != ExtraToolKind::QuickEdit
-            || self.tab != QuickEditTab::Crop
-            || self.compare_original
-        {
+        if !snap.viewer.extra_tools_open || snap.viewer.extra_tool != ExtraToolKind::Crop || self.compare_original {
             return None;
         }
         let img = snap.viewer.image.as_ref()?;
@@ -287,12 +293,12 @@ impl QuickEditController {
             self.preview_handle = None;
             return;
         };
-        if !viewer.extra_tools_open || viewer.extra_tool != ExtraToolKind::QuickEdit {
+        if !viewer.extra_tools_open || !viewer.extra_tool.is_quick_edit() {
             self.preview_key = None;
             self.preview_handle = None;
             return;
         }
-        let show_uncropped = self.tab == QuickEditTab::Crop;
+        let show_uncropped = viewer.extra_tool == ExtraToolKind::Crop;
         let dirty = edit.is_dirty(img.width, img.height);
         if !dirty {
             self.preview_key = None;
@@ -825,7 +831,7 @@ mod tests {
         let mut ctrl = QuickEditController { tab: QuickEditTab::Crop, ..Default::default() };
         let mut snap = UiSnapshot::default();
         snap.viewer.extra_tools_open = true;
-        snap.viewer.extra_tool = ExtraToolKind::QuickEdit;
+        snap.viewer.extra_tool = ExtraToolKind::Crop;
         snap.viewer.image = Some(loaded_image(200, 100, 1));
         snap.quick_edit.crop = Some(CropSpec { x: 20, y: 10, width: 80, height: 50 });
 

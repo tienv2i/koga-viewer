@@ -10,10 +10,10 @@ use std::sync::{Mutex, OnceLock};
 
 use image::imageops::{FilterType, resize};
 use image::{GrayImage, RgbaImage};
-use photon_image_viewer_engine_core::{EngineError, Result};
 use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
+use photon_image_viewer_engine_core::{EngineError, Result};
 
 use crate::bg_remove::RembgModel;
 

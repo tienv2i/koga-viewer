@@ -618,7 +618,16 @@ fn transform_and_nav_specs() -> Vec<CommandSpec> {
                 "properties": {
                     "tool": {
                         "type": "string",
-                        "enum": ["quick_edit", "ai_bg_remover", "ai_watermark_remover", "gemini_logo_remover"]
+                        "enum": [
+                            "transform",
+                            "crop",
+                            "resize",
+                            "denoise",
+                            "color_adjustments",
+                            "ai_bg_remover",
+                            "ai_watermark_remover",
+                            "gemini_logo_remover"
+                        ]
                     },
                     "force": { "type": "boolean" }
                 }

@@ -18,19 +18,24 @@ use crate::{ControlLookup, KitEvent};
 type IconCacheMap = Mutex<HashMap<(u64, u32, u32), Handle>>;
 static ICON_HANDLE_CACHE: OnceLock<IconCacheMap> = OnceLock::new();
 
-/// Renders a cached 4x4 supersampled vector [`IconId`] bitmap as a crisp `iced` image widget.
-pub fn vector_icon_widget<'a, Message: 'a>(icon: IconId, display_px: f32, color: Color) -> Element<'a, Message> {
+/// Returns a cached 4x4 supersampled vector [`IconId`] bitmap handle for direct custom-widget rendering.
+pub(crate) fn cached_icon_handle(icon: IconId, display_px: f32, color: Color) -> Handle {
     let size_px = (display_px * 2.0).round().clamp(16.0, 96.0) as u32;
     let rgba = to_rgba8(color);
     let key = (icon_tag(icon), size_px, pack_rgba(rgba));
     let cache = ICON_HANDLE_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    let handle = if let Ok(mut map) = cache.lock() {
+    if let Ok(mut map) = cache.lock() {
         map.entry(key)
             .or_insert_with(|| Handle::from_rgba(size_px, size_px, rasterize_icon_rgba(icon, size_px, rgba)))
             .clone()
     } else {
         Handle::from_rgba(size_px, size_px, rasterize_icon_rgba(icon, size_px, rgba))
-    };
+    }
+}
+
+/// Renders a cached 4x4 supersampled vector [`IconId`] bitmap as a crisp `iced` image widget.
+pub fn vector_icon_widget<'a, Message: 'a>(icon: IconId, display_px: f32, color: Color) -> Element<'a, Message> {
+    let handle = cached_icon_handle(icon, display_px, color);
     image(handle).width(Length::Fixed(display_px)).height(Length::Fixed(display_px)).into()
 }
 

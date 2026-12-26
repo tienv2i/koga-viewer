@@ -55,5 +55,6 @@ The following checks have passed during the completed phases:
 - `cargo fmt --all`
 - `git diff --check`
 
-The full `cargo xtask ci` gate remains pending until the remaining UI
-normalization work is complete.
+The full `cargo xtask ci` gate passes on the current tree. Remaining visual
+verification is manual and covers narrow sidebar widths plus Dark/Light and
+En/Vi compact states.

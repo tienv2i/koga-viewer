@@ -158,7 +158,10 @@ mod tests {
         let graph = [
             c("photon-image-viewer-engine-core", &[("serde", false)]),
             c("photon-image-viewer-engine-ui", &[("photon-image-viewer-engine-core", true)]),
-            c("photon-image-viewer-engine-viewer", &[("photon-image-viewer-engine-core", true), ("photon-image-viewer-engine-ui", true)]),
+            c(
+                "photon-image-viewer-engine-viewer",
+                &[("photon-image-viewer-engine-core", true), ("photon-image-viewer-engine-ui", true)],
+            ),
             c(
                 "photon-image-viewer-engine",
                 &[
@@ -168,7 +171,10 @@ mod tests {
                 ],
             ),
             c("photon-image-viewer-automation", &[("photon-image-viewer-engine", true)]),
-            c("photon-image-viewer-ui-kit", &[("photon-image-viewer-engine-ui", true), ("photon-image-viewer-engine-core", true)]),
+            c(
+                "photon-image-viewer-ui-kit",
+                &[("photon-image-viewer-engine-ui", true), ("photon-image-viewer-engine-core", true)],
+            ),
             c("photon-image-viewer-ui-iced-kit", &[("photon-image-viewer-ui-kit", true), ("iced", false)]),
             c(
                 "photon-image-viewer-ui-iced",

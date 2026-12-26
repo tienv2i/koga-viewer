@@ -4,6 +4,7 @@
 
 pub mod bg_onnx;
 pub mod bg_remove;
+pub mod color_adjust;
 pub mod decode;
 pub mod denoise;
 pub mod edit;
@@ -26,6 +27,7 @@ pub use bg_remove::{
     BgEngineMode, BgOutputMode, BgPreviewMode, BgRemoveParams, RembgModel, remove_background_and_encode,
     remove_background_rgba,
 };
+pub use color_adjust::{ColorAdjustParams, adjust_color_and_encode_rgba, adjust_color_rgba};
 pub use decode::{
     DecodeBudget, DecodedImageData, EDGE_NAV_ZONE_WIDTH, MipLevel, PaddedTileRgba, TILE_CONTENT_PX, TILE_GUARD_PX,
     TILE_SIZE_PX, build_mip_pyramid, choose_lod, compute_edge_nav_overlap, decode_dynamic_image_from_path,

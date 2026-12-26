@@ -226,21 +226,33 @@ pub fn dialog_field_row<'a>(
             control.into()
         }
         DialogFieldKind::Number { min, max, step } => {
-            let placeholder = fld.clone();
-            let mut ti = text_input(&placeholder, &field.text_value)
-                .width(if (max - min) <= 400.0 { Length::Fixed(64.0) } else { Length::Fill })
-                .size(tokens.raw.font_size_md)
-                .padding([metrics.input_padding[1] as u16, metrics.input_padding[0] as u16])
-                .style(move |_, st| tokens.input_style(st));
-            if !field.disabled {
-                let fld_txt = fld.clone();
-                ti = ti.on_input(move |next| {
-                    let parsed = next.parse::<f64>().map_or_else(|_| Value::String(next.clone()), |n| json!(n));
-                    KitEvent::DialogFieldChanged { window_id, dialog_id, field: fld_txt.clone(), value: parsed }
-                });
-            }
+            let val = field.number_value.clamp(min, max);
+            let display = if !field.text_value.trim().is_empty() {
+                field.text_value.clone()
+            } else {
+                crate::stepper::format_raw_number(val as f32, step as f32)
+            };
+            let fld_step = fld.clone();
+            let stepper = crate::stepper::number_stepper(
+                tokens,
+                val as f32,
+                display,
+                (min as f32)..=(max as f32),
+                step as f32,
+                !field.disabled,
+                move |next| {
+                    let snapped = ((f64::from(next) - min) / step).round() * step + min;
+                    let rounded = (snapped * 100.0).round() / 100.0;
+                    KitEvent::DialogFieldChanged {
+                        window_id,
+                        dialog_id,
+                        field: fld_step.clone(),
+                        value: json!(rounded.clamp(min, max)),
+                    }
+                },
+                None,
+            );
             if (max - min) <= 400.0 && max > min {
-                let val = field.number_value.clamp(min, max);
                 let sl = slider(min..=max, val, move |next| {
                     let rounded = ((next - min) / step).round() * step + min;
                     let snapped = (rounded * 100.0).round() / 100.0;
@@ -253,9 +265,9 @@ pub fn dialog_field_row<'a>(
                 })
                 .step(step)
                 .width(Length::Fill);
-                return row![sl, ti].spacing(8).align_y(Alignment::Center).into();
+                return row![sl, stepper].spacing(8).align_y(Alignment::Center).into();
             }
-            ti.into()
+            stepper.width(120.0).into()
         }
         DialogFieldKind::SavePath => {
             let placeholder = if field.label.trim().is_empty() { fld.clone() } else { field.label.clone() };
@@ -556,6 +568,36 @@ pub fn widget_card<'a, Message: 'a>(
     let divider = divider::<Message>(tokens);
     let content = container(body).padding([10, 10]).width(Length::Fill);
     container(column![header, divider, content].width(Length::Fill))
+        .width(Length::Fill)
+        .style(move |_| tokens.panel_style())
+        .into()
+}
+
+pub fn widget_card_collapsible<'a, Message: Clone + 'a>(
+    tokens: ThemeTokens,
+    title: String,
+    body: impl Into<Element<'a, Message>>,
+    collapsed: bool,
+    on_toggle: Message,
+) -> Element<'a, Message> {
+    let header = row![
+        text(title).size(tokens.raw.font_size_sm).color(tokens.text).wrapping(text::Wrapping::None),
+        space::horizontal(),
+        toolbar_icon_button(
+            tokens,
+            if collapsed { IconId::ChevronUp } else { IconId::ChevronRight },
+            None,
+            false,
+            true,
+            on_toggle
+        ),
+    ]
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+    let header = container(header).padding([8, 10]).width(Length::Fill);
+    let content: Element<'a, Message> =
+        if collapsed { column![].into() } else { container(body).padding([10, 10]).width(Length::Fill).into() };
+    container(column![header, divider::<Message>(tokens), content].width(Length::Fill))
         .width(Length::Fill)
         .style(move |_| tokens.panel_style())
         .into()

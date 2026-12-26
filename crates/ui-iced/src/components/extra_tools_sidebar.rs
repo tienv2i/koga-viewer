@@ -1,14 +1,14 @@
 use std::fmt;
 
-use iced::widget::{column, pick_list, row, space, text};
+use iced::widget::{column, row, space, text};
 use iced::{Alignment, Element, Length};
 use photon_image_viewer_engine::{
     ButtonVariant, EditAnchor9, EditFitMode, EditResampleFilter, ExtraToolKind, GeminiCornerKind, GeminiModeKind,
-    GeminiSizeKind, IconId, QuickEditTab,
+    GeminiSizeKind, IconId,
 };
 use photon_image_viewer_ui_iced_kit::kit::{
     divider, right_tool_sidebar, segmented_group, themed_panel, themed_pick_list, toggle_control, toolbar_icon_button,
-    widget_card,
+    widget_card_collapsible,
 };
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{
     SizeFormLabels, SizePresetOption, anchor_grid_3x3, color_picker_panel, compact_icon_label_button,
@@ -77,13 +77,17 @@ pub fn view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, width: f32) -> Elemen
     let enabled = !snap.is_ui_locked();
 
     let (body, footer) = match (snap.viewer.extra_tool, &snap.viewer.image) {
-        (ExtraToolKind::QuickEdit, Some(img)) => (
-            quick_edit_body(tokens, snap, img.width, img.height, enabled),
+        (tool @ (ExtraToolKind::Transform | ExtraToolKind::Crop | ExtraToolKind::Resize), Some(img)) => (
+            quick_edit_body(tokens, snap, tool, img.width, img.height, enabled),
             Some(quick_edit_footer(tokens, snap, img.width, img.height, enabled)),
         ),
         (ExtraToolKind::Denoise, Some(_)) => (
             crate::components::denoise_sidebar::denoise_body(tokens, snap, enabled),
             Some(crate::components::denoise_sidebar::denoise_footer(tokens, snap, enabled)),
+        ),
+        (ExtraToolKind::ColorAdjustments, Some(_)) => (
+            crate::components::color_adjust_sidebar::color_adjust_body(tokens, snap, enabled),
+            Some(crate::components::color_adjust_sidebar::color_adjust_footer(tokens, snap, enabled)),
         ),
         (ExtraToolKind::AiBackgroundRemover, Some(_)) => (
             crate::components::ai_tools_sidebar::bg_remove_body(tokens, snap, enabled),
@@ -134,6 +138,7 @@ pub fn view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, width: f32) -> Elemen
 fn quick_edit_body<'a>(
     tokens: ThemeTokens,
     snap: &'a UiSnapshot,
+    tool: ExtraToolKind,
     src_w: u32,
     src_h: u32,
     enabled: bool,
@@ -179,40 +184,13 @@ fn quick_edit_body<'a>(
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    let t_lbl = tab_label(&snap.ui.tr("viewer.edit.tab.transform"), snap.quick_edit.is_transform_dirty());
-    let c_lbl = tab_label(&snap.ui.tr("viewer.edit.tab.crop"), snap.quick_edit.is_crop_dirty(src_w, src_h));
-    let r_lbl = tab_label(&snap.ui.tr("viewer.edit.tab.resize"), snap.quick_edit.is_resize_dirty(src_w, src_h));
-    let tab_options = vec![t_lbl.clone(), c_lbl.clone(), r_lbl.clone()];
-    let selected_tab = match snap.edit_tab {
-        QuickEditTab::Transform => t_lbl.clone(),
-        QuickEditTab::Crop => c_lbl.clone(),
-        QuickEditTab::Resize => r_lbl.clone(),
-    };
-    let t_match = t_lbl;
-    let c_match = c_lbl;
-    let tab_bar = segmented_group(tokens, &tab_options, &selected_tab, enabled, move |picked| {
-        let next = if picked == t_match {
-            QuickEditTab::Transform
-        } else if picked == c_match {
-            QuickEditTab::Crop
-        } else {
-            QuickEditTab::Resize
-        };
-        UiMessage::QuickEdit(QuickEditMsg::SelectTab(next))
-    });
-
-    let tab_body = match snap.edit_tab {
-        QuickEditTab::Transform => transform_tab_view(tokens, snap, enabled),
-        QuickEditTab::Crop => crop_tab_view(tokens, snap, src_w, src_h, enabled),
-        QuickEditTab::Resize => resize_tab_view(tokens, snap, src_w, src_h, enabled),
+    let tool_body = match tool {
+        ExtraToolKind::Crop => crop_tab_view(tokens, snap, src_w, src_h, enabled),
+        ExtraToolKind::Resize => resize_tab_view(tokens, snap, src_w, src_h, enabled),
+        _ => transform_tab_view(tokens, snap, enabled),
     };
 
-    column![action_strip, tab_bar, divider(tokens), tab_body].spacing(8).width(Length::Fill).into()
-}
-
-fn tab_label(base: &str, dirty: bool) -> String {
-    let _ = dirty;
-    base.to_string()
+    column![action_strip, tool_body].spacing(8).width(Length::Fill).into()
 }
 
 fn transform_tab_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
@@ -284,8 +262,20 @@ fn transform_tab_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bo
     .width(Length::Fill);
 
     column![
-        widget_card(tokens, snap.ui.tr("viewer.edit.rotate"), column![rotate_header, rotate_row].spacing(8)),
-        widget_card(tokens, snap.ui.tr("viewer.edit.flip"), column![flip_header, flip_row].spacing(8)),
+        widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.edit.rotate"),
+            column![rotate_header, rotate_row].spacing(8),
+            snap.collapsed_cards.contains("edit.rotate"),
+            UiMessage::ToggleWidgetCard("edit.rotate".to_string())
+        ),
+        widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.edit.flip"),
+            column![flip_header, flip_row].spacing(8),
+            snap.collapsed_cards.contains("edit.flip"),
+            UiMessage::ToggleWidgetCard("edit.flip".to_string())
+        ),
     ]
     .spacing(8)
     .width(Length::Fill)
@@ -316,7 +306,13 @@ fn crop_tab_view<'a>(
         enabled,
         |ev| UiMessage::QuickEdit(QuickEditMsg::CropForm(ev)),
     );
-    widget_card(tokens, snap.ui.tr("viewer.edit.tab.crop"), column![header, form].spacing(8)).into()
+    widget_card_collapsible(
+        tokens,
+        snap.ui.tr("viewer.edit.tab.crop"),
+        column![header, form].spacing(8),
+        snap.collapsed_cards.contains("edit.crop"),
+        UiMessage::ToggleWidgetCard("edit.crop".to_string()),
+    )
 }
 
 fn resize_tab_view<'a>(
@@ -405,7 +401,13 @@ fn resize_tab_view<'a>(
         .width(Length::Fill),
     );
 
-    widget_card(tokens, snap.ui.tr("viewer.edit.tab.resize"), col).into()
+    widget_card_collapsible(
+        tokens,
+        snap.ui.tr("viewer.edit.tab.resize"),
+        col,
+        snap.collapsed_cards.contains("edit.resize"),
+        UiMessage::ToggleWidgetCard("edit.resize".to_string()),
+    )
 }
 
 fn padding_options_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
@@ -517,7 +519,13 @@ fn padding_options_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: 
         ));
     }
 
-    widget_card(tokens, snap.ui.tr("viewer.edit.padding"), col).into()
+    widget_card_collapsible(
+        tokens,
+        snap.ui.tr("viewer.edit.padding"),
+        col,
+        snap.collapsed_cards.contains("edit.padding"),
+        UiMessage::ToggleWidgetCard("edit.padding".to_string()),
+    )
 }
 
 fn quick_edit_footer<'a>(
@@ -657,22 +665,38 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
         UiMessage::Gemini(GeminiMsg::SetMode(mode))
     });
 
-    let mut col = column![
-        action_strip,
-        divider(tokens),
-        enable_row,
-        divider(tokens),
+    let mode_section = column![
         text(snap.ui.tr("viewer.gemini.mode"))
             .size(tokens.raw.font_size_sm)
             .color(tokens.text_muted)
             .wrapping(text::Wrapping::None),
         mode_seg,
     ]
+    .spacing(4)
+    .width(Length::Fill);
+    let mut col = column![
+        action_strip,
+        divider(tokens),
+        enable_row,
+        widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.gemini.mode"),
+            mode_section,
+            snap.collapsed_cards.contains("gemini.mode"),
+            UiMessage::ToggleWidgetCard("gemini.mode".to_string())
+        ),
+    ]
     .spacing(8)
     .width(Length::Fill);
 
     if gm.mode == GeminiModeKind::Auto {
-        col = col.push(gemini_auto_options_section(tokens, snap, enabled));
+        col = col.push(widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.gemini.preset"),
+            gemini_auto_options_section(tokens, snap, enabled),
+            snap.collapsed_cards.contains("gemini.preset"),
+            UiMessage::ToggleWidgetCard("gemini.preset".to_string()),
+        ));
     }
 
     col = col
@@ -687,8 +711,13 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
             |v| UiMessage::Gemini(GeminiMsg::StrengthChanged(v.round().clamp(0.0, 100.0) as u8)),
             UiMessage::Gemini(GeminiMsg::StrengthRelease),
         ))
-        .push(divider(tokens))
-        .push(gemini_region_section(tokens, snap, enabled));
+        .push(widget_card_collapsible(
+            tokens,
+            snap.ui.tr("viewer.gemini.corner"),
+            gemini_region_section(tokens, snap, enabled),
+            snap.collapsed_cards.contains("gemini.region"),
+            UiMessage::ToggleWidgetCard("gemini.region".to_string()),
+        ));
 
     col.into()
 }
@@ -700,21 +729,9 @@ fn gemini_auto_options_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, en
         .map(|&preset| GeminiPresetChoice { preset, label: snap.ui.tr(preset.label_key()) })
         .collect();
     let sel_preset = preset_opts.iter().find(|c| c.preset == gm.size_preset).cloned();
-    let preset_picker: Element<'a, UiMessage> = if enabled {
-        pick_list(preset_opts, sel_preset, |c| UiMessage::Gemini(GeminiMsg::SetSizePreset(c.preset)))
-            .width(Length::Fill)
-            .text_size(tokens.raw.font_size_sm)
-            .padding([5, 8])
-            .style(move |_, st| tokens.pick_list_style(st))
-            .menu_style(move |_| tokens.pick_menu_style())
-            .into()
-    } else {
-        text(sel_preset.map_or_else(String::new, |c| c.label))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .wrapping(text::Wrapping::None)
-            .into()
-    };
+    let preset_picker = themed_pick_list(tokens, preset_opts, sel_preset, enabled, |c| {
+        UiMessage::Gemini(GeminiMsg::SetSizePreset(c.preset))
+    });
 
     let auto_detect_row = row![
         text(snap.ui.tr("viewer.gemini.auto_detect"))
@@ -806,21 +823,9 @@ fn gemini_region_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled:
         CornerChoice { corner: GeminiCornerKind::TopLeft, label: snap.ui.tr("viewer.gemini.corner.tl") },
     ];
     let selected_corner = corner_opts.iter().find(|c| c.corner == gm.corner).cloned();
-    let corner_picker: Element<'a, UiMessage> = if enabled {
-        pick_list(corner_opts, selected_corner, |c| UiMessage::Gemini(GeminiMsg::SetCorner(c.corner)))
-            .width(Length::Fill)
-            .text_size(tokens.raw.font_size_sm)
-            .padding([4, 8])
-            .style(move |_, st| tokens.pick_list_style(st))
-            .menu_style(move |_| tokens.pick_menu_style())
-            .into()
-    } else {
-        text(selected_corner.map_or_else(String::new, |c| c.label))
-            .size(tokens.raw.font_size_sm)
-            .color(tokens.text_muted)
-            .wrapping(text::Wrapping::None)
-            .into()
-    };
+    let corner_picker = themed_pick_list(tokens, corner_opts, selected_corner, enabled, |c| {
+        UiMessage::Gemini(GeminiMsg::SetCorner(c.corner))
+    });
     let corner_row = row![
         text(snap.ui.tr("viewer.gemini.corner"))
             .size(tokens.raw.font_size_sm)
