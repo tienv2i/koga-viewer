@@ -12,10 +12,10 @@ use iced::widget::{
     stack, text, text_input, toggler, tooltip,
 };
 use iced::{Alignment, Border, Color, Element, Length, Padding, Point, Rectangle, Shadow, Size, Theme, mouse};
-use photon_image_viewer_engine_ui::{ButtonVariant, DIALOG_TAB_FIELD_KEY, DialogFieldKind, IconId};
+use photon_image_viewer_engine_ui::{ButtonVariant, DIALOG_TAB_FIELD_KEY, DialogFieldKind, DialogTabPlacement, IconId};
 use photon_image_viewer_ui_kit::{
     ButtonModel, ButtonSize, ContextMenuEntry, ContextMenuMetrics, DialogFieldModel, DialogMetrics, DialogTabModel,
-    DialogViewModel, ToggleSwitchMetrics, segment_edge,
+    DialogViewModel, ToggleSwitchMetrics, VERTICAL_TAB_COMPACT_BREAKPOINT, VERTICAL_TAB_RAIL_WIDTH, segment_edge,
 };
 use serde_json::{Value, json};
 
@@ -812,13 +812,26 @@ pub fn modal_overlay<'a, Message: 'a>(
     dialog_size: Option<[f32; 2]>,
     window_size: Size,
 ) -> Element<'a, Message> {
+    modal_overlay_with_preferred_width(tokens, base, dialog_card, dialog_pos, dialog_size, None, window_size)
+}
+
+fn modal_overlay_with_preferred_width<'a, Message: 'a>(
+    tokens: ThemeTokens,
+    base: Element<'a, Message>,
+    dialog_card: Element<'a, Message>,
+    dialog_pos: Option<[f32; 2]>,
+    dialog_size: Option<[f32; 2]>,
+    preferred_width: Option<f32>,
+    window_size: Size,
+) -> Element<'a, Message> {
     let metrics = DialogMetrics::from_tokens(&tokens.raw);
     let avail = [window_size.width.max(200.0), window_size.height.max(160.0)];
-    let [cap_w, cap_h] = metrics.max_viewport_size(avail);
+    let [_, cap_h] = metrics.max_viewport_size(avail);
     let max_avail_w = (avail[0] - 24.0).max(160.0);
     let max_avail_h = (avail[1] - 24.0).max(120.0);
 
-    let card_w = dialog_size.map_or(metrics.card_width.min(cap_w), |s| s[0].min(max_avail_w));
+    let default_w = metrics.effective_card_width(avail, preferred_width);
+    let card_w = dialog_size.map_or(default_w, |s| s[0].min(max_avail_w));
     let ref_h = dialog_size.map_or(cap_h.min(440.0), |s| s[1].min(max_avail_h));
     let clamp_h = dialog_size.map_or(metrics.min_height.min(cap_h), |s| s[1].min(max_avail_h));
     let [pos_x, pos_y] = match dialog_pos {
@@ -985,7 +998,9 @@ pub fn dialog_model_card_view<'a, Message: 'a>(
     max_card_height: Option<f32>,
     map_event: fn(KitEvent) -> Message,
 ) -> Element<'a, Message> {
-    dialog_model_card(tokens, model, window_id, resizable_height, true, max_card_height, None, &[]).map(map_event)
+    let card_w = model.preferred_width.unwrap_or(DialogMetrics::from_tokens(&tokens.raw).card_width);
+    dialog_model_card(tokens, model, window_id, resizable_height, true, Some(card_w), max_card_height, None, &[])
+        .map(map_event)
 }
 
 /// Renders an engine-driven [`DialogViewModel`] (e.g., Settings/Preferences) over a locking modal backdrop.
@@ -1003,9 +1018,23 @@ pub fn dialog_model_overlay<'a, Message: 'a>(
     let metrics = DialogMetrics::from_tokens(&tokens.raw);
     let avail = [window_size.width.max(200.0), window_size.height.max(160.0)];
     let [_, cap_h] = metrics.max_viewport_size(avail);
+    let max_avail_w = (avail[0] - 24.0).max(160.0);
+    let preferred_width = model.preferred_width;
+    let card_w = dialog_size.map_or(metrics.effective_card_width(avail, preferred_width), |s| s[0].min(max_avail_w));
     let max_card_h = dialog_pos.map_or(cap_h, |pos| cap_h.min((avail[1] - pos[1] - 12.0).max(120.0)));
-    let card = dialog_model_card_view(tokens, model, window_id, dialog_size.is_some(), Some(max_card_h), map_event);
-    modal_overlay(tokens, base, card, dialog_pos, dialog_size, window_size)
+    let card = dialog_model_card(
+        tokens,
+        model,
+        window_id,
+        dialog_size.is_some(),
+        true,
+        Some(card_w),
+        Some(max_card_h),
+        None,
+        &[],
+    )
+    .map(map_event);
+    modal_overlay_with_preferred_width(tokens, base, card, dialog_pos, dialog_size, preferred_width, window_size)
 }
 
 /// Positions an engine dialog at the right edge while leaving the uncovered canvas interactive.
@@ -1023,7 +1052,8 @@ pub fn dialog_model_panel<'a, Message: 'a>(
     let panel_w = 352.0_f32.min((window_size.width - 32.0).max(220.0));
     let max_card_h = (window_size.height - 32.0).max(160.0);
     let card =
-        dialog_model_card(tokens, model, window_id, false, false, Some(max_card_h), preview, tools).map(map_event);
+        dialog_model_card(tokens, model, window_id, false, false, Some(panel_w), Some(max_card_h), preview, tools)
+            .map(map_event);
     stack![
         base,
         container(opaque(container(card).width(Length::Fixed(panel_w))))
@@ -1043,6 +1073,7 @@ fn dialog_model_card<'a>(
     window_id: u64,
     resizable_height: bool,
     show_resize_grip: bool,
+    card_width: Option<f32>,
     max_card_height: Option<f32>,
     preview: Option<Handle>,
     tools: &[(&str, IconId)],
@@ -1130,6 +1161,9 @@ fn dialog_model_card<'a>(
         body = body.push(text(err).size(metrics.label_font_size).color(tokens.danger));
     }
 
+    let use_left_rail = model.tab_placement == DialogTabPlacement::Left
+        && !model.tabs.is_empty()
+        && card_width.unwrap_or(metrics.card_width) >= VERTICAL_TAB_COMPACT_BREAKPOINT;
     let body_height = if resizable_height { Length::Fill } else { Length::Shrink };
     let mut body_scroll =
         container(scrollable(container(body).padding(metrics.body_padding as u16).width(Length::Fill)))
@@ -1137,7 +1171,7 @@ fn dialog_model_card<'a>(
             .height(body_height);
     if !resizable_height {
         let cap_h = max_card_height.unwrap_or(metrics.max_height);
-        body_scroll = body_scroll.max_height(metrics.body_max_height(cap_h, !model.tabs.is_empty()));
+        body_scroll = body_scroll.max_height(metrics.body_max_height(cap_h, !model.tabs.is_empty() && !use_left_rail));
     }
 
     let mut footer_row = row![].spacing(metrics.footer_spacing).align_y(Alignment::Center);
@@ -1165,12 +1199,26 @@ fn dialog_model_card<'a>(
     };
 
     let mut card_col = column![header, divider(tokens)];
-    if !model.tabs.is_empty() {
-        card_col =
-            card_col.push(dialog_tab_strip(tokens, metrics, window_id, model.id, &model.tabs)).push(divider(tokens));
-    }
+    let main_region: Element<'a, KitEvent> = if use_left_rail {
+        let rail = dialog_vertical_tab_rail(tokens, metrics, window_id, model.id, &model.tabs);
+        let v_div = container(space::vertical())
+            .width(Length::Fixed(1.0))
+            .height(Length::Fill)
+            .style(move |_| tokens.divider_style());
+        row![rail, v_div, body_scroll].width(Length::Fill).height(body_height).into()
+    } else {
+        if !model.tabs.is_empty() {
+            let nav: Element<'a, KitEvent> = if model.tab_placement == DialogTabPlacement::Left {
+                dialog_compact_tab_picker(tokens, window_id, model.id, &model.tabs)
+            } else {
+                dialog_tab_strip(tokens, metrics, window_id, model.id, &model.tabs)
+            };
+            card_col = card_col.push(nav).push(divider(tokens));
+        }
+        body_scroll.into()
+    };
     let card_col =
-        card_col.push(body_scroll).push(divider(tokens)).push(footer).width(Length::Fill).height(body_height);
+        card_col.push(main_region).push(divider(tokens)).push(footer).width(Length::Fill).height(body_height);
 
     let card_body = container(card_col).width(Length::Fill).height(body_height).clip(true).style(move |_| {
         let mut st = tokens.dialog_style();
@@ -1185,6 +1233,83 @@ fn dialog_model_card<'a>(
         ..container::Style::default()
     });
     stack![card_body, card_border].width(Length::Fill).height(body_height).into()
+}
+
+fn dialog_vertical_tab_rail<'a>(
+    tokens: ThemeTokens,
+    metrics: DialogMetrics,
+    window_id: u64,
+    dialog_id: u64,
+    tabs: &[DialogTabModel],
+) -> Element<'a, KitEvent> {
+    let mut rail = column![].spacing(4).width(Length::Fill);
+    for tab in tabs {
+        let active = tab.active;
+        let tab_id = tab.id.clone();
+        let indicator_color = if active { tokens.accent } else { Color::TRANSPARENT };
+        let indicator =
+            container(space()).width(Length::Fixed(3.0)).height(Length::Fixed(16.0)).style(move |_| container::Style {
+                background: Some(indicator_color.into()),
+                border: Border { radius: 2.0.into(), ..Border::default() },
+                ..container::Style::default()
+            });
+        let label = text(tab.label.clone())
+            .size(metrics.label_font_size)
+            .color(if active { tokens.text } else { tokens.text_muted })
+            .wrapping(text::Wrapping::None);
+        let btn = button(row![indicator, label].spacing(8).align_y(Alignment::Center).width(Length::Fill))
+            .width(Length::Fill)
+            .height(Length::Fixed(30.0))
+            .padding([4, 8])
+            .style(move |_, st| tokens.button_style(st, ButtonVariant::Ghost, active))
+            .on_press(KitEvent::DialogFieldChanged {
+                window_id,
+                dialog_id,
+                field: DIALOG_TAB_FIELD_KEY.to_string(),
+                value: json!(tab_id),
+            });
+        rail = rail.push(btn);
+    }
+    container(rail)
+        .width(Length::Fixed(VERTICAL_TAB_RAIL_WIDTH))
+        .height(Length::Fill)
+        .padding([10, 8])
+        .style(move |_| container::Style { background: Some(tokens.surface_alt.into()), ..container::Style::default() })
+        .into()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CompactTabChoice {
+    id: String,
+    label: String,
+}
+
+impl std::fmt::Display for CompactTabChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+fn dialog_compact_tab_picker<'a>(
+    tokens: ThemeTokens,
+    window_id: u64,
+    dialog_id: u64,
+    tabs: &[DialogTabModel],
+) -> Element<'a, KitEvent> {
+    let choices: Vec<CompactTabChoice> =
+        tabs.iter().map(|t| CompactTabChoice { id: t.id.clone(), label: t.label.clone() }).collect();
+    let selected = tabs
+        .iter()
+        .find(|t| t.active)
+        .or_else(|| tabs.first())
+        .map(|t| CompactTabChoice { id: t.id.clone(), label: t.label.clone() });
+    let picker = themed_pick_list(tokens, choices, selected, true, move |choice| KitEvent::DialogFieldChanged {
+        window_id,
+        dialog_id,
+        field: DIALOG_TAB_FIELD_KEY.to_string(),
+        value: json!(choice.id),
+    });
+    container(picker).width(Length::Fill).padding([8, 12]).into()
 }
 
 fn dialog_tools<'a>(

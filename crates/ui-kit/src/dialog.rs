@@ -1,8 +1,13 @@
 //! Shared modal dialog metrics & view-model builder (`L4`, zero GUI).
 
 use photon_image_viewer_engine_ui::{
-    ButtonVariant, DesignTokens, DialogButtonSlot, DialogFieldKind, DialogState, UiState,
+    ButtonVariant, DesignTokens, DialogButtonSlot, DialogFieldKind, DialogState, DialogTabPlacement, UiState,
 };
+
+/// Minimum dialog width required to render a left vertical tab rail before collapsing to a compact picker.
+pub const VERTICAL_TAB_COMPACT_BREAKPOINT: f32 = 516.0;
+/// Fixed width of the left vertical tab rail inside multi-section dialogs (e.g., Settings).
+pub const VERTICAL_TAB_RAIL_WIDTH: f32 = 164.0;
 use serde_json::Value;
 
 /// Standardized layout dimensions for centered modal dialogs across `ui-iced` and `ui-egui`.
@@ -85,6 +90,12 @@ impl DialogMetrics {
         [pos[0].clamp(margin, max_x), pos[1].clamp(margin, max_y)]
     }
 
+    /// Effective initial card width honoring an optional `preferred_width` while staying clamped to viewport.
+    pub fn effective_card_width(self, avail: [f32; 2], preferred_width: Option<f32>) -> f32 {
+        let [cap_w, _] = self.max_viewport_size(avail);
+        preferred_width.unwrap_or(self.card_width).max(self.min_width).min(cap_w)
+    }
+
     /// Maximum scrollable body height inside a modal card of height `card_max_h`,
     /// preserving the header strip, optional tab strip, and footer action buttons intact.
     pub fn body_max_height(self, card_max_h: f32, has_tabs: bool) -> f32 {
@@ -152,6 +163,8 @@ pub struct DialogViewModel {
     pub id: u64,
     pub title: String,
     pub tabs: Vec<DialogTabModel>,
+    pub tab_placement: DialogTabPlacement,
+    pub preferred_width: Option<f32>,
     pub active_tab: Option<String>,
     pub fields: Vec<DialogFieldModel>,
     pub error: Option<String>,
@@ -242,6 +255,8 @@ impl DialogViewModel {
             id: dialog.id,
             title,
             tabs,
+            tab_placement: dialog.tab_placement,
+            preferred_width: dialog.preferred_width,
             active_tab,
             fields,
             error,
@@ -280,16 +295,19 @@ mod tests {
         assert!(vm.is_some());
         if let Some(model) = vm {
             assert_eq!(model.title, "Cài đặt");
-            assert_eq!(model.tabs.len(), 3);
-            assert_eq!(model.tabs[0].id, "general");
-            assert_eq!(model.tabs[0].label, "Chung");
-            assert!(model.tabs[0].active);
-            assert_eq!(model.tabs[1].id, "appearance");
-            assert_eq!(model.tabs[1].label, "Giao diện");
-            assert!(!model.tabs[1].active);
-            assert_eq!(model.tabs[2].id, "debug");
-            assert_eq!(model.tabs[2].label, "Debug");
-            assert!(!model.tabs[2].active);
+            assert_eq!(model.tab_placement, DialogTabPlacement::Left);
+            assert_eq!(model.preferred_width, Some(680.0));
+            let tab_summary: Vec<(&str, &str, bool)> =
+                model.tabs.iter().map(|t| (t.id.as_str(), t.label.as_str(), t.active)).collect();
+            assert_eq!(
+                tab_summary,
+                vec![
+                    ("general", "Chung", true),
+                    ("appearance", "Giao diện", false),
+                    ("ocr_translate", "OCR & Dịch", false),
+                    ("debug", "Debug", false),
+                ]
+            );
             assert_eq!(model.fields.len(), 6);
             assert!(
                 model.fields.iter().filter(|f| f.key == "auto_hide_toolbar").all(DialogFieldModel::is_inline_row),
@@ -382,7 +400,7 @@ mod tests {
         assert!(dbg_vm.is_some());
         if let Some(model) = dbg_vm {
             assert_eq!(model.active_tab.as_deref(), Some("debug"));
-            assert!(model.tabs[2].active);
+            assert!(model.tabs[3].active);
             assert_eq!(model.fields.len(), 1);
             assert_eq!(model.fields[0].key, "debug_ime_input");
             assert_eq!(model.fields[0].label, "Ô nhập kiểm tra IME");

@@ -7,8 +7,8 @@ use serde_json::{Value, json};
 
 use crate::settings::{SettingsSlot, persist_if_attached};
 use crate::{
-    ButtonVariant, DIALOG_TAB_FIELD_KEY, DialogButton, DialogButtonSlot, DialogFieldSpec, DialogState, DialogTabSpec,
-    Locale, LogicalWindow, Notice, UiState, UiThemeMode,
+    ButtonVariant, DIALOG_TAB_FIELD_KEY, DialogButton, DialogButtonSlot, DialogFieldSpec, DialogState,
+    DialogTabPlacement, DialogTabSpec, Locale, LogicalWindow, Notice, UiState, UiThemeMode,
 };
 
 pub(crate) fn has_open_dialog(s: &Session) -> std::result::Result<(), String> {
@@ -164,6 +164,10 @@ pub(crate) fn cmd_dialog_open(s: &mut Session, params: &Value) -> Result<Value> 
         #[serde(default)]
         tabs: Vec<DialogTabSpec>,
         #[serde(default)]
+        tab_placement: DialogTabPlacement,
+        #[serde(default)]
+        preferred_width: Option<f32>,
+        #[serde(default)]
         active_tab: Option<String>,
         #[serde(default)]
         show_live_preview: bool,
@@ -196,6 +200,8 @@ pub(crate) fn cmd_dialog_open(s: &mut Session, params: &Value) -> Result<Value> 
         reset_fields,
         field_specs: p.field_specs,
         tabs: p.tabs,
+        tab_placement: p.tab_placement,
+        preferred_width: p.preferred_width,
         active_tab,
         show_live_preview: p.show_live_preview,
         live_preview: p.live_preview,

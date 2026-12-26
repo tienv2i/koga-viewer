@@ -17,9 +17,9 @@ pub use photon_image_viewer_engine_core::{
 pub use photon_image_viewer_engine_ui::{
     AppSettings, ButtonVariant, ControlSpec, ControlStatus, DIALOG_TAB_FIELD_KEY, DebugScreenshotReport,
     DebugScreenshotRequest, DesignTokens, DialogButton, DialogButtonSlot, DialogFieldKind, DialogFieldSpec,
-    DialogState, DialogTabSpec, I18nCatalog, IconId, Locale, LogicalWindow, Notice, PreviewFilter, Rgba8, SettingsSlot,
-    StartupWindowFit, UiAppearance, UiFontFamily, UiFontSize, UiIconSize, UiScalePreference, UiState, UiThemeMode,
-    attach_storage,
+    DialogState, DialogTabPlacement, DialogTabSpec, I18nCatalog, IconId, Locale, LogicalWindow, Notice, OcrEnginePref,
+    PreviewFilter, Rgba8, SettingsSlot, StartupWindowFit, UiAppearance, UiFontFamily, UiFontSize, UiIconSize,
+    UiScalePreference, UiState, UiThemeMode, attach_storage,
 };
 pub use photon_image_viewer_engine_viewer::{
     Anchor9, BUILD_VERSION, BgEngineKind, BgEngineMode, BgOutputKind, BgOutputMode, BgPreviewKind, BgPreviewMode,

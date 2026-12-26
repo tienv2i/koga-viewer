@@ -19,7 +19,7 @@ use photon_image_viewer_engine_core::registry::{CommandSpec, Install, Table, alw
 use photon_image_viewer_engine_core::{EngineError, Result, Session};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-pub use settings::{AppSettings, PreviewFilter, SettingsSlot, StartupWindowFit, attach_storage};
+pub use settings::{AppSettings, OcrEnginePref, PreviewFilter, SettingsSlot, StartupWindowFit, attach_storage};
 pub use tokens::{DesignTokens, Rgba8};
 
 /// Theme mode shared across all synchronized GUI windows.
@@ -365,6 +365,15 @@ impl DialogButton {
 /// Reserved field key accepted by `ui.dialog.setField` to switch a tabbed dialog's active tab.
 pub const DIALOG_TAB_FIELD_KEY: &str = "__active_tab";
 
+/// Tab bar placement inside a tabbed [`DialogState`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DialogTabPlacement {
+    #[default]
+    Top,
+    Left,
+}
+
 /// One logical tab inside a tabbed [`DialogState`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DialogTabSpec {
@@ -407,6 +416,10 @@ pub struct DialogState {
     pub field_specs: Vec<DialogFieldSpec>,
     #[serde(default)]
     pub tabs: Vec<DialogTabSpec>,
+    #[serde(default)]
+    pub tab_placement: DialogTabPlacement,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred_width: Option<f32>,
     #[serde(default)]
     pub active_tab: Option<String>,
     #[serde(default)]
@@ -569,6 +582,8 @@ pub struct UiState {
     pub anti_aliasing: bool,
     #[serde(default)]
     pub preview_filter: PreviewFilter,
+    #[serde(default)]
+    pub ocr_translate_enabled: bool,
     pub revision: u64,
     next_id: u64,
 }
@@ -600,6 +615,7 @@ impl Default for UiState {
             show_status_bar: false,
             anti_aliasing: true,
             preview_filter: PreviewFilter::Auto,
+            ocr_translate_enabled: false,
             revision: 1,
             next_id: 2,
         };

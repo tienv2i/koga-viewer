@@ -116,6 +116,57 @@ const fn default_true() -> bool {
     true
 }
 
+const fn default_ai_auto_unload_secs() -> u32 {
+    120
+}
+
+fn default_ocr_source_lang() -> String {
+    "eng".to_string()
+}
+
+fn default_ocr_target_lang() -> String {
+    "vi".to_string()
+}
+
+/// Default OCR engine preference stored in [`AppSettings`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OcrEnginePref {
+    #[default]
+    Tesseract,
+    MangaOcr,
+    RapidOcr,
+}
+
+impl OcrEnginePref {
+    pub const ALL: &'static [Self] = &[Self::Tesseract, Self::MangaOcr, Self::RapidOcr];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Tesseract => "tesseract",
+            Self::MangaOcr => "manga_ocr",
+            Self::RapidOcr => "rapidocr",
+        }
+    }
+
+    pub const fn label_key(self) -> &'static str {
+        match self {
+            Self::Tesseract => "ui.settings.ocr.engine.tesseract",
+            Self::MangaOcr => "ui.settings.ocr.engine.manga_ocr",
+            Self::RapidOcr => "ui.settings.ocr.engine.rapidocr",
+        }
+    }
+
+    pub fn from_id(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "tesseract" => Some(Self::Tesseract),
+            "manga_ocr" => Some(Self::MangaOcr),
+            "rapidocr" => Some(Self::RapidOcr),
+            _ => None,
+        }
+    }
+}
+
 /// Persisted user preferences for Photon Image Viewer.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppSettings {
@@ -137,6 +188,16 @@ pub struct AppSettings {
     pub anti_aliasing: bool,
     #[serde(default)]
     pub preview_filter: Option<PreviewFilter>,
+    #[serde(default)]
+    pub ocr_translate_enabled: bool,
+    #[serde(default)]
+    pub ocr_default_engine: OcrEnginePref,
+    #[serde(default = "default_ocr_source_lang")]
+    pub ocr_source_lang: String,
+    #[serde(default = "default_ocr_target_lang")]
+    pub ocr_target_lang: String,
+    #[serde(default = "default_ai_auto_unload_secs")]
+    pub ai_auto_unload_secs: u32,
 }
 
 impl AppSettings {
@@ -158,6 +219,11 @@ impl Default for AppSettings {
             show_status_bar: false,
             anti_aliasing: true,
             preview_filter: Some(PreviewFilter::Auto),
+            ocr_translate_enabled: false,
+            ocr_default_engine: OcrEnginePref::default(),
+            ocr_source_lang: default_ocr_source_lang(),
+            ocr_target_lang: default_ocr_target_lang(),
+            ai_auto_unload_secs: default_ai_auto_unload_secs(),
         }
     }
 }
@@ -239,6 +305,7 @@ pub fn attach_storage(session: &mut Session, path: Option<PathBuf>) -> Result<()
         ui.show_status_bar = loaded.show_status_bar;
         ui.anti_aliasing = loaded.anti_aliasing;
         ui.preview_filter = loaded.effective_preview_filter();
+        ui.ocr_translate_enabled = loaded.ocr_translate_enabled;
         ui.bump_revision();
     }
     Ok(())
@@ -375,7 +442,7 @@ fn cmd_settings_open(s: &mut Session, _: &Value) -> Result<Value> {
         snapshot_settings(slot, ui)
     };
     let defaults = AppSettings::default();
-    let (field_specs, general_keys, appearance_keys, fields, reset_fields) = {
+    let (field_specs, general_keys, appearance_keys, ocr_keys, fields, reset_fields) = {
         let ui = s.slot::<UiState>()?;
         let tr = |key: &str| ui.tr(key);
         build_settings_dialog_schema(&settings, &defaults, &tr)
@@ -392,6 +459,12 @@ fn cmd_settings_open(s: &mut Session, _: &Value) -> Result<Value> {
             label: "Appearance".to_string(),
             label_key: Some("ui.settings.tab.appearance".to_string()),
             fields: appearance_keys,
+        },
+        DialogTabSpec {
+            id: "ocr_translate".to_string(),
+            label: "OCR & Translate".to_string(),
+            label_key: Some("ui.settings.tab.ocr_translate".to_string()),
+            fields: ocr_keys,
         },
         DialogTabSpec {
             id: "debug".to_string(),
@@ -448,6 +521,8 @@ fn cmd_settings_open(s: &mut Session, _: &Value) -> Result<Value> {
             "reset_fields": reset_fields,
             "field_specs": field_specs,
             "tabs": tabs,
+            "tab_placement": "left",
+            "preferred_width": 680.0,
             "active_tab": "general",
             "show_live_preview": true,
             "live_preview": true,
@@ -460,7 +535,7 @@ fn cmd_settings_open(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 type SettingsDialogSchema =
-    (Vec<DialogFieldSpec>, Vec<String>, Vec<String>, BTreeMap<String, Value>, BTreeMap<String, Value>);
+    (Vec<DialogFieldSpec>, Vec<String>, Vec<String>, Vec<String>, BTreeMap<String, Value>, BTreeMap<String, Value>);
 
 fn appearance_field_specs(
     settings: &AppSettings,
@@ -641,6 +716,9 @@ fn build_settings_dialog_schema(
     reset_fields.insert("show_viewer_controls".to_string(), json!(defaults.show_viewer_controls));
     reset_fields.insert("show_status_bar".to_string(), json!(defaults.show_status_bar));
 
+    let (ocr_specs, ocr_keys) = ocr_field_specs(settings, defaults, &mut fields, &mut reset_fields);
+    field_specs.extend(ocr_specs);
+
     field_specs.push(DialogFieldSpec {
         key: "debug_ime_input".to_string(),
         label: "IME Input Test".to_string(),
@@ -651,7 +729,82 @@ fn build_settings_dialog_schema(
     fields.insert("debug_ime_input".to_string(), json!(""));
     reset_fields.insert("debug_ime_input".to_string(), json!(""));
 
-    (field_specs, general_keys, appearance_keys, fields, reset_fields)
+    (field_specs, general_keys, appearance_keys, ocr_keys, fields, reset_fields)
+}
+
+fn ocr_field_specs(
+    settings: &AppSettings,
+    defaults: &AppSettings,
+    fields: &mut BTreeMap<String, Value>,
+    reset_fields: &mut BTreeMap<String, Value>,
+) -> (Vec<DialogFieldSpec>, Vec<String>) {
+    let engine_choices = OcrEnginePref::ALL
+        .iter()
+        .map(|e| DialogChoice { value: e.as_str().to_string(), label: e.label_key().to_string() })
+        .collect();
+    let src_choices = ["eng", "jpn", "jpn_vert", "vie", "chi_sim", "kor"]
+        .iter()
+        .map(|c| DialogChoice { value: (*c).to_string(), label: format!("ui.settings.ocr.lang.{c}") })
+        .collect();
+    let tgt_choices = ["vi", "en", "ja", "zh-CN", "ko"]
+        .iter()
+        .map(|c| DialogChoice { value: (*c).to_string(), label: format!("ui.settings.ocr.target.{c}") })
+        .collect();
+    let specs = vec![
+        DialogFieldSpec {
+            key: "ocr_translate_enabled".to_string(),
+            label: "Enable OCR & Translate".to_string(),
+            label_key: Some("ui.settings.ocr.enable".to_string()),
+            kind: DialogFieldKind::Toggle,
+            disabled: false,
+        },
+        DialogFieldSpec {
+            key: "ocr_default_engine".to_string(),
+            label: "Default OCR Engine".to_string(),
+            label_key: Some("ui.settings.ocr.engine".to_string()),
+            kind: DialogFieldKind::LocalizedSelect { options: engine_choices },
+            disabled: false,
+        },
+        DialogFieldSpec {
+            key: "ocr_source_lang".to_string(),
+            label: "Source Language".to_string(),
+            label_key: Some("ui.settings.ocr.source_lang".to_string()),
+            kind: DialogFieldKind::LocalizedSelect { options: src_choices },
+            disabled: false,
+        },
+        DialogFieldSpec {
+            key: "ocr_target_lang".to_string(),
+            label: "Target Language".to_string(),
+            label_key: Some("ui.settings.ocr.target_lang".to_string()),
+            kind: DialogFieldKind::LocalizedSelect { options: tgt_choices },
+            disabled: false,
+        },
+        DialogFieldSpec {
+            key: "ai_auto_unload_secs".to_string(),
+            label: "AI Idle Unload (sec, 0=keep)".to_string(),
+            label_key: Some("ui.settings.ocr.auto_unload".to_string()),
+            kind: DialogFieldKind::Number { min: 0.0, max: 600.0, step: 30.0 },
+            disabled: false,
+        },
+    ];
+    let keys = vec![
+        "ocr_translate_enabled".to_string(),
+        "ocr_default_engine".to_string(),
+        "ocr_source_lang".to_string(),
+        "ocr_target_lang".to_string(),
+        "ai_auto_unload_secs".to_string(),
+    ];
+    fields.insert("ocr_translate_enabled".to_string(), json!(settings.ocr_translate_enabled));
+    fields.insert("ocr_default_engine".to_string(), json!(settings.ocr_default_engine.as_str()));
+    fields.insert("ocr_source_lang".to_string(), json!(settings.ocr_source_lang));
+    fields.insert("ocr_target_lang".to_string(), json!(settings.ocr_target_lang));
+    fields.insert("ai_auto_unload_secs".to_string(), json!(settings.ai_auto_unload_secs));
+    reset_fields.insert("ocr_translate_enabled".to_string(), json!(defaults.ocr_translate_enabled));
+    reset_fields.insert("ocr_default_engine".to_string(), json!(defaults.ocr_default_engine.as_str()));
+    reset_fields.insert("ocr_source_lang".to_string(), json!(defaults.ocr_source_lang));
+    reset_fields.insert("ocr_target_lang".to_string(), json!(defaults.ocr_target_lang));
+    reset_fields.insert("ai_auto_unload_secs".to_string(), json!(defaults.ai_auto_unload_secs));
+    (specs, keys)
 }
 
 fn snapshot_settings(slot: &SettingsSlot, ui: &UiState) -> AppSettings {
@@ -664,6 +817,7 @@ fn snapshot_settings(slot: &SettingsSlot, ui: &UiState) -> AppSettings {
     settings.show_status_bar = ui.show_status_bar;
     settings.anti_aliasing = ui.anti_aliasing;
     settings.preview_filter = Some(ui.preview_filter);
+    settings.ocr_translate_enabled = ui.ocr_translate_enabled;
     settings
 }
 
@@ -697,6 +851,11 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         show_status_bar: Option<bool>,
         anti_aliasing: Option<bool>,
         preview_filter: Option<String>,
+        ocr_translate_enabled: Option<bool>,
+        ocr_default_engine: Option<String>,
+        ocr_source_lang: Option<String>,
+        ocr_target_lang: Option<String>,
+        ai_auto_unload_secs: Option<f64>,
     }
     let p: P = parse_params("settings.apply", params)?;
 
@@ -739,6 +898,9 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
             ui.show_status_bar = v;
         }
         apply_filter_params(ui, p.preview_filter.as_deref(), p.anti_aliasing)?;
+        if let Some(v) = p.ocr_translate_enabled {
+            ui.ocr_translate_enabled = v;
+        }
         ui.bump_revision();
         (
             ui.theme,
@@ -763,6 +925,21 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         slot.settings.show_status_bar = show_sb;
         slot.settings.anti_aliasing = anti_aliasing;
         slot.settings.preview_filter = Some(preview_filter);
+        if let Some(v) = p.ocr_translate_enabled {
+            slot.settings.ocr_translate_enabled = v;
+        }
+        if let Some(raw) = p.ocr_default_engine.as_deref().and_then(OcrEnginePref::from_id) {
+            slot.settings.ocr_default_engine = raw;
+        }
+        if let Some(src) = p.ocr_source_lang.filter(|s| !s.trim().is_empty()) {
+            slot.settings.ocr_source_lang = src;
+        }
+        if let Some(tgt) = p.ocr_target_lang.filter(|s| !s.trim().is_empty()) {
+            slot.settings.ocr_target_lang = tgt;
+        }
+        if let Some(secs) = p.ai_auto_unload_secs {
+            slot.settings.ai_auto_unload_secs = secs.round().clamp(0.0, 600.0) as u32;
+        }
     }
     persist_if_attached(s)?;
 
@@ -789,6 +966,7 @@ fn cmd_settings_preview(s: &mut Session, params: &Value) -> Result<Value> {
         show_status_bar: Option<bool>,
         anti_aliasing: Option<bool>,
         preview_filter: Option<String>,
+        ocr_translate_enabled: Option<bool>,
     }
     let p: P = parse_params("settings.preview", params)?;
     let ui = s.slot_mut::<UiState>()?;
@@ -828,6 +1006,9 @@ fn cmd_settings_preview(s: &mut Session, params: &Value) -> Result<Value> {
         ui.anti_aliasing = v;
         ui.preview_filter = if v { PreviewFilter::Bilinear } else { PreviewFilter::Nearest };
     }
+    if let Some(v) = p.ocr_translate_enabled {
+        ui.ocr_translate_enabled = v;
+    }
     ui.bump_revision();
     Ok(json!({ "theme": ui.theme, "locale": ui.locale, "revision": ui.revision }))
 }
@@ -843,6 +1024,7 @@ fn cmd_settings_cancel(s: &mut Session, _: &Value) -> Result<Value> {
     ui.show_status_bar = saved.show_status_bar;
     ui.anti_aliasing = saved.anti_aliasing;
     ui.preview_filter = saved.effective_preview_filter();
+    ui.ocr_translate_enabled = saved.ocr_translate_enabled;
     ui.bump_revision();
     Ok(json!({ "restored": true, "theme": ui.theme, "locale": ui.locale }))
 }
@@ -903,6 +1085,11 @@ mod tests {
             show_status_bar: false,
             anti_aliasing: false,
             preview_filter: Some(PreviewFilter::Nearest),
+            ocr_translate_enabled: true,
+            ocr_default_engine: OcrEnginePref::MangaOcr,
+            ocr_source_lang: "jpn_vert".to_string(),
+            ocr_target_lang: "vi".to_string(),
+            ai_auto_unload_secs: 180,
         };
         cfg.save_to(&path)?;
         let loaded = AppSettings::load_from(&path);

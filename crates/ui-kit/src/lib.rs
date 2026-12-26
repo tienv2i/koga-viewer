@@ -26,7 +26,10 @@ pub use desktop::{
     effective_ui_scale_multiplier, is_wayland_session, parse_kcmfonts_dpi_scale, resolve_ui_scale,
     spawn_wayland_font_scale_watcher,
 };
-pub use dialog::{DialogButtonModel, DialogFieldModel, DialogMetrics, DialogTabModel, DialogViewModel};
+pub use dialog::{
+    DialogButtonModel, DialogFieldModel, DialogMetrics, DialogTabModel, DialogViewModel,
+    VERTICAL_TAB_COMPACT_BREAKPOINT, VERTICAL_TAB_RAIL_WIDTH,
+};
 pub use icons::{ALL_ICONS, IconPrimitive, icon_primitives, rasterize_icon_rgba};
 pub use menu::{
     ContextMenuEntry, ContextMenuMetrics, build_app_menu, build_canvas_context_menu, compute_context_entries_width,
