@@ -1,16 +1,19 @@
-//! Interactive OCR & Translate overlay (`L6`, built strictly via `ui-iced-kit`).
+//! OCR & Translate right sidebar and canvas bubble overlay (`L6`, built strictly via `ui-iced-kit`).
 //!
-//! Renders per-page translation bubbles across Single, Dual (Manga), and Manhwa (Infinite Scroll)
-//! modes, plus a compact floating toolbar for engine/language/warm-up/scan controls.
+//! Follows `photon-desktop-ui`:
+//! - Controls live in a docked, resizable right sidebar (`right_tool_sidebar` + collapsible `WidgetCard`s + footer).
+//! - Canvas layer renders only the region-drag surface and per-page translation bubbles with zero floating chrome.
 
 use std::fmt;
 
-use iced::widget::{column, container, mouse_area, opaque, pin, row, space, stack, text};
+use iced::widget::{column, container, mouse_area, pin, row, space, stack, text};
 use iced::{Alignment, Border, Color, Element, Length, Point};
 use photon_image_viewer_codecs::OcrEngine;
-use photon_image_viewer_engine::{ButtonVariant, IconId};
-use photon_image_viewer_ui_iced_kit::kit::{segmented_group, themed_pick_list, toolbar_icon_button};
-use photon_image_viewer_ui_iced_kit::quick_edit_kit::{RegionBoxOverlay, standard_action_button};
+use photon_image_viewer_engine::ButtonVariant;
+use photon_image_viewer_ui_iced_kit::kit::{
+    right_tool_sidebar, segmented_group, themed_panel, themed_pick_list, toggle_control, widget_card_collapsible,
+};
+use photon_image_viewer_ui_iced_kit::quick_edit_kit::{RegionBoxOverlay, sidebar_footer_strip, standard_action_button};
 use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 
 use crate::snapshot::{TranslateMsg, UiMessage, UiSnapshot};
@@ -39,11 +42,14 @@ impl fmt::Display for LangChoice {
     }
 }
 
-pub fn overlay<'a>(tokens: ThemeTokens, base: Element<'a, UiMessage>, snap: &'a UiSnapshot) -> Element<'a, UiMessage> {
+/// Pure canvas interaction layer: region-drag selection + per-page translation bubbles.
+pub fn canvas_overlay<'a>(
+    tokens: ThemeTokens,
+    base: Element<'a, UiMessage>,
+    snap: &'a UiSnapshot,
+) -> Element<'a, UiMessage> {
     let tr = &snap.translate;
-    let enabled = !snap.is_ui_locked() && !tr.busy && !tr.downloading;
 
-    // Interactive region-drag layer over the canvas (beneath floating toolbar).
     let drag_surface = mouse_area(container(space()).width(Length::Fill).height(Length::Fill))
         .on_press(UiMessage::Translate(TranslateMsg::DragStart(snap.canvas_pointer.unwrap_or(Point::ORIGIN))))
         .on_move(|pt| UiMessage::Translate(TranslateMsg::DragMove(pt)))
@@ -51,7 +57,6 @@ pub fn overlay<'a>(tokens: ThemeTokens, base: Element<'a, UiMessage>, snap: &'a 
 
     let mut layers: Vec<Element<'a, UiMessage>> = vec![base, drag_surface.into()];
 
-    // Per-page translation bubbles mapped to current canvas coordinates.
     for (rect, block) in &tr.bubbles {
         let display = if tr.ocr_only || block.translated.trim().is_empty() {
             block.original.as_str()
@@ -70,20 +75,68 @@ pub fn overlay<'a>(tokens: ThemeTokens, base: Element<'a, UiMessage>, snap: &'a 
         layers.push(pin(bubble).x(rect.x).y(rect.y).into());
     }
 
-    // Active drag selection preview box.
     if let Some(drag_rect) = tr.drag_rect {
         layers.push(RegionBoxOverlay { rect: drag_rect, accent: tokens.accent }.into());
     }
 
-    // Floating top control bar.
+    stack(layers).width(Length::Fill).height(Length::Fill).into()
+}
+
+/// Docked right sidebar for OCR & Translate built on shared `right_tool_sidebar` and collapsible `WidgetCard`s.
+pub fn sidebar_view<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, width: f32) -> Element<'a, UiMessage> {
+    let tr = &snap.translate;
+    let enabled = !snap.is_ui_locked() && !tr.busy && !tr.downloading;
+    let title = snap.ui.tr("viewer.translate.title");
+
     let engine_opts = vec![
         EngineChoice { engine: OcrEngine::Tesseract, label: snap.ui.tr("ui.settings.ocr.engine.tesseract") },
         EngineChoice { engine: OcrEngine::MangaOcr, label: snap.ui.tr("ui.settings.ocr.engine.manga_ocr") },
         EngineChoice { engine: OcrEngine::RapidOcr, label: snap.ui.tr("ui.settings.ocr.engine.rapidocr") },
     ];
     let sel_engine = engine_opts.iter().find(|c| c.engine == tr.engine).cloned();
-    let engine_picker = themed_pick_list(tokens, engine_opts, sel_engine, enabled, |c| {
-        UiMessage::Translate(TranslateMsg::SetEngine(c.engine))
+
+    let body = build_body(tokens, snap, enabled);
+    let footer = build_footer(tokens, snap, enabled);
+
+    right_tool_sidebar(
+        tokens,
+        width,
+        title,
+        engine_opts,
+        sel_engine,
+        body,
+        Some(footer),
+        enabled,
+        |c| UiMessage::Translate(TranslateMsg::SetEngine(c.engine)),
+        UiMessage::ToggleTranslateOverlay,
+        UiMessage::SidebarResizeStart,
+    )
+}
+
+fn form_row<'a>(tokens: ThemeTokens, label: String, control: Element<'a, UiMessage>) -> Element<'a, UiMessage> {
+    row![
+        container(text(label).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None))
+            .width(Length::FillPortion(5))
+            .align_x(Alignment::End),
+        container(control).width(Length::FillPortion(6)),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .width(Length::Fill)
+    .into()
+}
+
+fn build_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
+    let tr = &snap.translate;
+
+    // Card 1: Language & Mode
+    let tr_lbl = snap.ui.tr("viewer.translate.mode.translate");
+    let ocr_lbl = snap.ui.tr("viewer.translate.mode.ocr");
+    let mode_opts = vec![tr_lbl.clone(), ocr_lbl.clone()];
+    let sel_mode = if tr.ocr_only { ocr_lbl.clone() } else { tr_lbl };
+    let ocr_match = ocr_lbl;
+    let mode_seg = segmented_group(tokens, &mode_opts, &sel_mode, enabled, move |picked| {
+        UiMessage::Translate(TranslateMsg::SetOcrOnly(picked == ocr_match))
     });
 
     let src_opts: Vec<LangChoice> = ["eng", "jpn", "jpn_vert", "vie", "chi_sim", "kor"]
@@ -107,100 +160,158 @@ pub fn overlay<'a>(tokens: ThemeTokens, base: Element<'a, UiMessage>, snap: &'a 
         UiMessage::Translate(TranslateMsg::SetTargetLang(c.code))
     });
 
-    let tr_lbl = snap.ui.tr("viewer.translate.mode.translate");
-    let ocr_lbl = snap.ui.tr("viewer.translate.mode.ocr");
-    let mode_opts = vec![tr_lbl.clone(), ocr_lbl.clone()];
-    let sel_mode = if tr.ocr_only { ocr_lbl.clone() } else { tr_lbl.clone() };
-    let ocr_match = ocr_lbl;
-    let mode_seg = segmented_group(tokens, &mode_opts, &sel_mode, enabled, move |picked| {
-        UiMessage::Translate(TranslateMsg::SetOcrOnly(picked == ocr_match))
-    });
+    let translucent_toggle =
+        toggle_control(tokens, tr.translucent, snap.ui.tr("viewer.translate.translucent"), enabled, |_| {
+            UiMessage::Translate(TranslateMsg::ToggleTranslucent)
+        });
 
-    let mut top_row = row![
-        container(engine_picker).width(Length::Fixed(156.0)),
-        container(src_picker).width(Length::Fixed(132.0)),
-        container(tgt_picker).width(Length::Fixed(112.0)),
-        container(mode_seg).width(Length::Fixed(124.0)),
+    let lang_body = column![
+        form_row(tokens, snap.ui.tr("viewer.translate.mode_label"), mode_seg),
+        form_row(tokens, snap.ui.tr("ui.settings.ocr.source_lang"), src_picker),
+        form_row(tokens, snap.ui.tr("ui.settings.ocr.target_lang"), tgt_picker),
+        translucent_toggle,
     ]
-    .spacing(6)
-    .align_y(Alignment::Center);
+    .spacing(8)
+    .width(Length::Fill);
 
-    if tr.engine != OcrEngine::Tesseract && !tr.model_downloaded {
-        top_row = top_row.push(standard_action_button(
+    let lang_card = widget_card_collapsible(
+        tokens,
+        snap.ui.tr("viewer.translate.card.language"),
+        lang_body,
+        snap.collapsed_cards.contains("translate.lang"),
+        UiMessage::ToggleWidgetCard("translate.lang".to_string()),
+    );
+
+    let mut cards = column![lang_card].spacing(10).width(Length::Fill);
+
+    // Card 2: AI Model Runtime (for ONNX engines)
+    if tr.engine != OcrEngine::Tesseract {
+        let status_str = if tr.downloading {
+            snap.ui.tr("viewer.translate.download_model")
+        } else if !tr.model_downloaded {
+            snap.ui.tr("viewer.translate.model_missing")
+        } else if tr.warming {
+            snap.ui.tr("viewer.translate.warming")
+        } else if tr.warmed {
+            snap.ui.tr("viewer.translate.ready")
+        } else {
+            snap.ui.tr("viewer.translate.model_cold")
+        };
+        let status_color = if tr.warmed {
+            tokens.accent
+        } else if !tr.model_downloaded {
+            tokens.danger
+        } else {
+            tokens.text_muted
+        };
+
+        let mut model_col =
+            column![text(status_str).size(tokens.raw.font_size_sm).color(status_color)].spacing(8).width(Length::Fill);
+
+        if !tr.model_downloaded {
+            model_col = model_col.push(
+                container(standard_action_button(
+                    tokens,
+                    snap.ui.tr("viewer.translate.download_model"),
+                    ButtonVariant::Secondary,
+                    enabled,
+                    UiMessage::Translate(TranslateMsg::DownloadModel),
+                ))
+                .width(Length::Fill),
+            );
+        } else if !tr.warmed {
+            model_col = model_col.push(
+                container(standard_action_button(
+                    tokens,
+                    if tr.warming {
+                        snap.ui.tr("viewer.translate.warming")
+                    } else {
+                        snap.ui.tr("viewer.translate.warm_up")
+                    },
+                    ButtonVariant::Secondary,
+                    enabled && !tr.warming,
+                    UiMessage::Translate(TranslateMsg::WarmUp),
+                ))
+                .width(Length::Fill),
+            );
+        }
+
+        cards = cards.push(widget_card_collapsible(
             tokens,
-            snap.ui.tr("viewer.translate.download_model"),
-            ButtonVariant::Secondary,
-            enabled,
-            UiMessage::Translate(TranslateMsg::DownloadModel),
-        ));
-    } else if tr.engine != OcrEngine::Tesseract && !tr.warmed {
-        top_row = top_row.push(standard_action_button(
-            tokens,
-            if tr.warming { snap.ui.tr("viewer.translate.warming") } else { snap.ui.tr("viewer.translate.warm_up") },
-            ButtonVariant::Secondary,
-            enabled && !tr.warming,
-            UiMessage::Translate(TranslateMsg::WarmUp),
+            snap.ui.tr("viewer.translate.card.model"),
+            model_col,
+            snap.collapsed_cards.contains("translate.model"),
+            UiMessage::ToggleWidgetCard("translate.model".to_string()),
         ));
     }
 
+    // Card 3: Detected Text / Results
+    let mut res_col = column![].spacing(6).width(Length::Fill);
+    if let Some(err) = &tr.error {
+        res_col = res_col.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
+    }
+    if tr.bubbles.is_empty() {
+        res_col = res_col
+            .push(text(snap.ui.tr("viewer.translate.hint")).size(tokens.raw.font_size_sm).color(tokens.text_muted));
+    } else {
+        for (_, block) in &tr.bubbles {
+            let primary = if tr.ocr_only || block.translated.trim().is_empty() {
+                block.original.as_str()
+            } else {
+                block.translated.as_str()
+            };
+            let mut item = column![text(primary).size(tokens.raw.font_size_sm).color(tokens.text)].spacing(2);
+            if !tr.ocr_only && !block.translated.trim().is_empty() && !block.original.trim().is_empty() {
+                item = item
+                    .push(text(block.original.as_str()).size(tokens.raw.font_size_sm - 1.0).color(tokens.text_muted));
+            }
+            res_col = res_col.push(themed_panel(tokens, item));
+        }
+    }
+
+    cards = cards.push(widget_card_collapsible(
+        tokens,
+        snap.ui.tr("viewer.translate.card.results"),
+        res_col,
+        snap.collapsed_cards.contains("translate.results"),
+        UiMessage::ToggleWidgetCard("translate.results".to_string()),
+    ));
+
+    cards.into()
+}
+
+fn build_footer<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled: bool) -> Element<'a, UiMessage> {
+    let tr = &snap.translate;
     let scan_lbl =
         if tr.busy { snap.ui.tr("viewer.translate.working") } else { snap.ui.tr("viewer.translate.scan_page") };
-    top_row = top_row
-        .push(standard_action_button(
-            tokens,
-            scan_lbl,
-            ButtonVariant::Primary,
-            enabled && tr.model_downloaded,
-            UiMessage::Translate(TranslateMsg::ScanActivePage),
-        ))
-        .push(toolbar_icon_button(
-            tokens,
-            IconId::Eye,
-            Some(snap.ui.tr("viewer.translate.translucent")),
-            tr.translucent,
-            enabled,
-            UiMessage::Translate(TranslateMsg::ToggleTranslucent),
-        ))
-        .push(toolbar_icon_button(
-            tokens,
-            IconId::Save,
-            Some(snap.ui.tr("viewer.translate.save")),
-            false,
-            enabled && !tr.bubbles.is_empty(),
-            UiMessage::Translate(TranslateMsg::SaveSidecar),
-        ))
-        .push(toolbar_icon_button(
-            tokens,
-            IconId::Trash,
-            Some(snap.ui.tr("viewer.translate.clear")),
-            false,
-            enabled && !tr.bubbles.is_empty(),
-            UiMessage::Translate(TranslateMsg::ClearPage),
-        ))
-        .push(toolbar_icon_button(
-            tokens,
-            IconId::Close,
-            Some(snap.ui.tr("ui.button.close")),
-            false,
-            true,
-            UiMessage::ToggleTranslateOverlay,
-        ));
+    let scan_btn = container(standard_action_button(
+        tokens,
+        scan_lbl,
+        ButtonVariant::Primary,
+        enabled && tr.model_downloaded && snap.viewer.image.is_some(),
+        UiMessage::Translate(TranslateMsg::ScanActivePage),
+    ))
+    .width(Length::Fill);
 
-    let mut bar_col = column![top_row].spacing(4);
-    if let Some(err) = &tr.error {
-        bar_col = bar_col.push(text(err.as_str()).size(tokens.raw.font_size_sm).color(tokens.danger));
-    } else if tr.bubbles.is_empty() {
-        let hint = if tr.engine != OcrEngine::Tesseract && tr.warmed {
-            format!("{} • {}", snap.ui.tr("viewer.translate.ready"), snap.ui.tr("viewer.translate.hint"))
-        } else {
-            snap.ui.tr("viewer.translate.hint")
-        };
-        bar_col = bar_col
-            .push(text(hint).size(tokens.raw.font_size_sm).color(tokens.text_muted).wrapping(text::Wrapping::None));
-    }
+    let save_btn = container(standard_action_button(
+        tokens,
+        snap.ui.tr("viewer.translate.save"),
+        ButtonVariant::Secondary,
+        enabled && !tr.bubbles.is_empty(),
+        UiMessage::Translate(TranslateMsg::SaveSidecar),
+    ))
+    .width(Length::Fill);
 
-    let bar_card = opaque(container(bar_col).padding([6, 10]).style(move |_| tokens.popup_style()));
-    layers.push(container(bar_card).width(Length::Fill).padding(10).align_x(Alignment::Center).into());
+    let clear_btn = container(standard_action_button(
+        tokens,
+        snap.ui.tr("viewer.translate.clear"),
+        ButtonVariant::Danger,
+        enabled && !tr.bubbles.is_empty(),
+        UiMessage::Translate(TranslateMsg::ClearPage),
+    ))
+    .width(Length::Fill);
 
-    stack(layers).width(Length::Fill).height(Length::Fill).into()
+    sidebar_footer_strip(
+        column![scan_btn, row![save_btn, clear_btn].spacing(6).width(Length::Fill)].spacing(6).width(Length::Fill),
+    )
 }

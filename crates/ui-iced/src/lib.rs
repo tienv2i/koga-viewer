@@ -455,17 +455,7 @@ impl GuiApp {
                 }
                 Task::none()
             }
-            UiMessage::ToggleExtraTools => {
-                if locked {
-                    return Task::none();
-                }
-                self.dismiss_menus();
-                self.dispatch_gui(
-                    "win:1".to_string(),
-                    "viewer.extra_tools.toggle".to_string(),
-                    CommandInvocation::new("viewer.extraTools.toggle", json!({})),
-                )
-            }
+            UiMessage::ToggleExtraTools => self.handle_toggle_extra_tools(locked),
             UiMessage::SelectExtraTool(tool) => {
                 if locked {
                     return Task::none();
@@ -1007,19 +997,45 @@ impl GuiApp {
         Task::none()
     }
 
+    fn handle_toggle_extra_tools(&mut self, locked: bool) -> Task<UiMessage> {
+        if locked {
+            return Task::none();
+        }
+        self.dismiss_menus();
+        if self.translate_overlay_open {
+            self.translate_overlay_open = false;
+            self.snapshot.translate_overlay_open = false;
+        }
+        self.dispatch_gui(
+            "win:1".to_string(),
+            "viewer.extra_tools.toggle".to_string(),
+            CommandInvocation::new("viewer.extraTools.toggle", json!({})),
+        )
+    }
+
     fn handle_toggle_translate_overlay(&mut self, locked: bool) -> Task<UiMessage> {
         if !locked && self.snapshot.ui.ocr_translate_enabled && self.snapshot.viewer.image.is_some() {
             self.dismiss_menus();
             self.translate_overlay_open = !self.translate_overlay_open;
             self.snapshot.translate_overlay_open = self.translate_overlay_open;
+            let mut close_extra_task = Task::none();
+            if self.translate_overlay_open && self.snapshot.viewer.extra_tools_open {
+                close_extra_task = self.dispatch_gui(
+                    "win:1".to_string(),
+                    "viewer.extra_tools.toggle".to_string(),
+                    CommandInvocation::new("viewer.extraTools.toggle", json!({})),
+                );
+            }
             let [cw, ch] = self.canvas_size();
             let bounds = Size::new(cw, ch);
+            self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
             if self.translate_overlay_open {
                 let action = self.translate.on_open();
                 self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
-                return self.execute_translate_action(action);
+                return Task::batch([close_extra_task, self.execute_translate_action(action)]);
             }
             self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+            return close_extra_task;
         }
         Task::none()
     }
@@ -1326,8 +1342,12 @@ impl GuiApp {
         }
     }
 
+    fn is_translate_sidebar_open(&self) -> bool {
+        self.translate_overlay_open && self.snapshot.ui.ocr_translate_enabled
+    }
+
     fn effective_sidebar_width(&self) -> f32 {
-        if !self.snapshot.viewer.extra_tools_open {
+        if !self.snapshot.viewer.extra_tools_open && !self.is_translate_sidebar_open() {
             return 0.0;
         }
         let content_w = (self.window_size.width - self.frame_inset() * 2.0).max(320.0);
@@ -1371,18 +1391,23 @@ impl GuiApp {
             (self.window_size.height - inset * 2.0).max(100.0),
         );
 
-        let canvas_base: Element<'_, UiMessage> =
-            if self.translate_overlay_open && self.snapshot.ui.ocr_translate_enabled && !self.snapshot.is_ui_locked() {
-                components::translate_overlay::overlay(
-                    tokens,
-                    components::canvas_view::view(tokens, &self.snapshot, logical_id),
-                    &self.snapshot,
-                )
-            } else {
-                components::canvas_view::view(tokens, &self.snapshot, logical_id)
-            };
+        let canvas_base: Element<'_, UiMessage> = if self.is_translate_sidebar_open() && !self.snapshot.is_ui_locked() {
+            components::translate_overlay::canvas_overlay(
+                tokens,
+                components::canvas_view::view(tokens, &self.snapshot, logical_id),
+                &self.snapshot,
+            )
+        } else {
+            components::canvas_view::view(tokens, &self.snapshot, logical_id)
+        };
 
-        let canvas_area: Element<'_, UiMessage> = if self.snapshot.viewer.extra_tools_open {
+        let canvas_area: Element<'_, UiMessage> = if self.is_translate_sidebar_open() {
+            let sw = self.effective_sidebar_width();
+            row![canvas_base, components::translate_overlay::sidebar_view(tokens, &self.snapshot, sw)]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
+        } else if self.snapshot.viewer.extra_tools_open {
             let sw = self.effective_sidebar_width();
             row![canvas_base, components::extra_tools_sidebar::view(tokens, &self.snapshot, sw)]
                 .width(Length::Fill)
@@ -1600,6 +1625,12 @@ impl GuiApp {
                 let max_w = (content_w * 0.50).max(MIN_SIDEBAR_WIDTH);
                 let dx = prev.x - pos.x;
                 self.sidebar_width = (self.sidebar_width + dx).clamp(MIN_SIDEBAR_WIDTH, max_w);
+                if self.is_translate_sidebar_open() {
+                    let [cw, ch] = self.canvas_size();
+                    let bounds = Size::new(cw, ch);
+                    self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+                    self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+                }
             }
             return Task::none();
         }
