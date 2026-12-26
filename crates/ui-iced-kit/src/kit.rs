@@ -1344,3 +1344,90 @@ fn dialog_tools<'a>(
     }
     buttons.into()
 }
+
+/// Fixed width of the vertical right dock rail paired with collapsible tool sidebars.
+pub const RIGHT_DOCK_RAIL_WIDTH: f32 = 36.0;
+
+/// One icon slot inside [`right_dock_rail`].
+pub struct DockRailItem<Message> {
+    pub icon: IconId,
+    pub tooltip: String,
+    pub active: bool,
+    pub enabled: bool,
+    pub on_press: Message,
+}
+
+/// Shared vertical right dock rail (`L5`) with `28×28` Ghost tool buttons and a bottom collapse/expand toggle.
+#[allow(clippy::too_many_arguments)]
+pub fn right_dock_rail<'a, Message: Clone + 'a>(
+    tokens: ThemeTokens,
+    primary_items: Vec<DockRailItem<Message>>,
+    secondary_items: Vec<DockRailItem<Message>>,
+    collapsed: bool,
+    collapse_tooltip: String,
+    collapse_enabled: bool,
+    on_toggle_collapse: Message,
+) -> Element<'a, Message> {
+    let mut rail = column![].spacing(4).align_x(Alignment::Center).width(Length::Fill);
+
+    for item in primary_items {
+        rail = rail.push(dock_rail_button(tokens, item));
+    }
+
+    if !secondary_items.is_empty() {
+        rail = rail.push(container(divider(tokens)).padding([4, 4]).width(Length::Fill));
+        for item in secondary_items {
+            rail = rail.push(dock_rail_button(tokens, item));
+        }
+    }
+
+    let collapse_item = DockRailItem {
+        icon: if collapsed { IconId::ChevronLeft } else { IconId::ChevronRight },
+        tooltip: collapse_tooltip,
+        active: false,
+        enabled: collapse_enabled,
+        on_press: on_toggle_collapse,
+    };
+
+    let rail_col = column![rail, space::vertical(), dock_rail_button(tokens, collapse_item)]
+        .width(Length::Fixed(RIGHT_DOCK_RAIL_WIDTH - 1.0))
+        .height(Length::Fill)
+        .align_x(Alignment::Center)
+        .padding([6, 0]);
+
+    let rail_bg = container(rail_col)
+        .width(Length::Fixed(RIGHT_DOCK_RAIL_WIDTH - 1.0))
+        .height(Length::Fill)
+        .style(move |_| tokens.toolbar_style());
+
+    let v_div =
+        container(space()).width(Length::Fixed(1.0)).height(Length::Fill).style(move |_| tokens.divider_style());
+
+    row![v_div, rail_bg].width(Length::Fixed(RIGHT_DOCK_RAIL_WIDTH)).height(Length::Fill).into()
+}
+
+fn dock_rail_button<'a, Message: Clone + 'a>(tokens: ThemeTokens, item: DockRailItem<Message>) -> Element<'a, Message> {
+    let icon_color = if !item.enabled {
+        tokens.text_muted
+    } else if item.active {
+        tokens.accent
+    } else {
+        tokens.text
+    };
+    let mut btn = button(center(vector_icon_widget(item.icon, 15.0, icon_color)))
+        .width(Length::Fixed(28.0))
+        .height(Length::Fixed(28.0))
+        .padding(0)
+        .style(move |_, status| tokens.button_style(status, ButtonVariant::Ghost, item.active));
+    if item.enabled {
+        btn = btn.on_press(item.on_press);
+    }
+    crate::overlay_safe_tooltip(
+        btn,
+        container(text(item.tooltip).size(tokens.raw.font_size_sm).color(tokens.text).wrapping(text::Wrapping::None))
+            .padding([4, 8])
+            .style(move |_| tokens.popup_style()),
+        tooltip::Position::Left,
+        6.0,
+    )
+}

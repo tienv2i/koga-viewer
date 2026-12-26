@@ -171,6 +171,7 @@ struct GuiApp {
     dialog_resize_cursor: Option<Point>,
     dialog_size: Option<[f32; 2]>,
     sidebar_width: f32,
+    sidebar_collapsed: bool,
     sidebar_resizing: bool,
     sidebar_resize_cursor: Option<Point>,
     quick_edit: QuickEditController,
@@ -274,6 +275,7 @@ impl GuiApp {
             dialog_resize_cursor: None,
             dialog_size: None,
             sidebar_width: DEFAULT_SIDEBAR_WIDTH,
+            sidebar_collapsed: false,
             sidebar_resizing: false,
             sidebar_resize_cursor: None,
             quick_edit: QuickEditController::default(),
@@ -467,6 +469,9 @@ impl GuiApp {
                     CommandInvocation::new("viewer.extraTools.select", json!({ "tool": tool.as_str() })),
                 )
             }
+            UiMessage::ToggleSidebarCollapse => self.handle_toggle_sidebar_collapse(locked),
+            UiMessage::DockSelectExtraTool(tool) => self.handle_dock_select_extra_tool(tool, locked),
+            UiMessage::DockSelectTranslate => self.handle_dock_select_translate(locked),
             UiMessage::SidebarResizeStart => {
                 if !locked {
                     self.dismiss_menus();
@@ -1002,6 +1007,8 @@ impl GuiApp {
             return Task::none();
         }
         self.dismiss_menus();
+        self.sidebar_collapsed = false;
+        self.snapshot.sidebar_collapsed = false;
         if self.translate_overlay_open {
             self.translate_overlay_open = false;
             self.snapshot.translate_overlay_open = false;
@@ -1016,10 +1023,12 @@ impl GuiApp {
     fn handle_toggle_translate_overlay(&mut self, locked: bool) -> Task<UiMessage> {
         if !locked && self.snapshot.ui.ocr_translate_enabled && self.snapshot.viewer.image.is_some() {
             self.dismiss_menus();
+            self.sidebar_collapsed = false;
+            self.snapshot.sidebar_collapsed = false;
             self.translate_overlay_open = !self.translate_overlay_open;
             self.snapshot.translate_overlay_open = self.translate_overlay_open;
             let mut close_extra_task = Task::none();
-            if self.translate_overlay_open && self.snapshot.viewer.extra_tools_open {
+            if self.snapshot.viewer.extra_tools_open {
                 close_extra_task = self.dispatch_gui(
                     "win:1".to_string(),
                     "viewer.extra_tools.toggle".to_string(),
@@ -1038,6 +1047,85 @@ impl GuiApp {
             return close_extra_task;
         }
         Task::none()
+    }
+
+    fn handle_toggle_sidebar_collapse(&mut self, locked: bool) -> Task<UiMessage> {
+        if locked || !self.is_right_dock_visible() {
+            return Task::none();
+        }
+        self.dismiss_menus();
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.snapshot.sidebar_collapsed = self.sidebar_collapsed;
+        let [cw, ch] = self.canvas_size();
+        let bounds = Size::new(cw, ch);
+        self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+        if self.translate_overlay_open {
+            self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+        }
+        Task::none()
+    }
+
+    fn handle_dock_select_extra_tool(&mut self, tool: ExtraToolKind, locked: bool) -> Task<UiMessage> {
+        if locked
+            || self.snapshot.viewer.view_mode != photon_image_viewer_engine::ViewMode::Single
+            || self.snapshot.viewer.image.is_none()
+        {
+            return Task::none();
+        }
+        self.dismiss_menus();
+        if !self.sidebar_collapsed
+            && !self.translate_overlay_open
+            && self.snapshot.viewer.extra_tools_open
+            && self.snapshot.viewer.extra_tool == tool
+        {
+            return self.handle_toggle_sidebar_collapse(locked);
+        }
+        self.sidebar_collapsed = false;
+        self.snapshot.sidebar_collapsed = false;
+        self.translate_overlay_open = false;
+        self.snapshot.translate_overlay_open = false;
+        let mut tasks = Vec::new();
+        if !self.snapshot.viewer.extra_tools_open {
+            tasks.push(self.dispatch_gui(
+                "win:1".to_string(),
+                "dock.extra_tools.open".to_string(),
+                CommandInvocation::new("viewer.extraTools.toggle", json!({})),
+            ));
+        }
+        tasks.push(self.dispatch_gui(
+            "win:1".to_string(),
+            "dock.extra_tools.select".to_string(),
+            CommandInvocation::new("viewer.extraTools.select", json!({ "tool": tool.as_str() })),
+        ));
+        Task::batch(tasks)
+    }
+
+    fn handle_dock_select_translate(&mut self, locked: bool) -> Task<UiMessage> {
+        if locked || !self.snapshot.ui.ocr_translate_enabled || self.snapshot.viewer.image.is_none() {
+            return Task::none();
+        }
+        self.dismiss_menus();
+        if !self.sidebar_collapsed && self.translate_overlay_open {
+            return self.handle_toggle_sidebar_collapse(locked);
+        }
+        self.sidebar_collapsed = false;
+        self.snapshot.sidebar_collapsed = false;
+        self.translate_overlay_open = true;
+        self.snapshot.translate_overlay_open = true;
+        let mut close_extra = Task::none();
+        if self.snapshot.viewer.extra_tools_open {
+            close_extra = self.dispatch_gui(
+                "win:1".to_string(),
+                "dock.translate.close_extra".to_string(),
+                CommandInvocation::new("viewer.extraTools.toggle", json!({})),
+            );
+        }
+        let [cw, ch] = self.canvas_size();
+        let bounds = Size::new(cw, ch);
+        self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+        let action = self.translate.on_open();
+        self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+        Task::batch([close_extra, self.execute_translate_action(action)])
     }
 
     fn handle_translate_message(&mut self, msg: TranslateMsg, locked: bool) -> Task<UiMessage> {
@@ -1346,13 +1434,24 @@ impl GuiApp {
         self.translate_overlay_open && self.snapshot.ui.ocr_translate_enabled
     }
 
-    fn effective_sidebar_width(&self) -> f32 {
-        if !self.snapshot.viewer.extra_tools_open && !self.is_translate_sidebar_open() {
+    fn is_right_dock_visible(&self) -> bool {
+        self.snapshot.viewer.extra_tools_open || self.is_translate_sidebar_open()
+    }
+
+    fn effective_panel_width(&self) -> f32 {
+        if !self.is_right_dock_visible() || self.sidebar_collapsed {
             return 0.0;
         }
-        let content_w = (self.window_size.width - self.frame_inset() * 2.0).max(320.0);
+        let content_w = (self.window_size.width - self.frame_inset() * 2.0 - kit::RIGHT_DOCK_RAIL_WIDTH).max(320.0);
         let max_w = (content_w * 0.50).max(MIN_SIDEBAR_WIDTH);
         self.sidebar_width.clamp(MIN_SIDEBAR_WIDTH, max_w)
+    }
+
+    fn effective_sidebar_width(&self) -> f32 {
+        if !self.is_right_dock_visible() {
+            return 0.0;
+        }
+        self.effective_panel_width() + kit::RIGHT_DOCK_RAIL_WIDTH
     }
 
     fn dismiss_menus(&mut self) {
@@ -1401,18 +1500,19 @@ impl GuiApp {
             components::canvas_view::view(tokens, &self.snapshot, logical_id)
         };
 
-        let canvas_area: Element<'_, UiMessage> = if self.is_translate_sidebar_open() {
-            let sw = self.effective_sidebar_width();
-            row![canvas_base, components::translate_overlay::sidebar_view(tokens, &self.snapshot, sw)]
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
-        } else if self.snapshot.viewer.extra_tools_open {
-            let sw = self.effective_sidebar_width();
-            row![canvas_base, components::extra_tools_sidebar::view(tokens, &self.snapshot, sw)]
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
+        let canvas_area: Element<'_, UiMessage> = if self.is_right_dock_visible() {
+            let dock = components::right_dock::view(tokens, &self.snapshot);
+            if self.sidebar_collapsed {
+                row![canvas_base, dock].width(Length::Fill).height(Length::Fill).into()
+            } else {
+                let pw = self.effective_panel_width();
+                let panel = if self.is_translate_sidebar_open() {
+                    components::translate_overlay::sidebar_view(tokens, &self.snapshot, pw)
+                } else {
+                    components::extra_tools_sidebar::view(tokens, &self.snapshot, pw)
+                };
+                row![canvas_base, panel, dock].width(Length::Fill).height(Length::Fill).into()
+            }
         } else {
             canvas_base
         };
@@ -1815,6 +1915,10 @@ impl GuiApp {
             self.translate_overlay_open = false;
         }
         self.snapshot.translate_overlay_open = self.translate_overlay_open;
+        if !self.is_right_dock_visible() {
+            self.sidebar_collapsed = false;
+        }
+        self.snapshot.sidebar_collapsed = self.sidebar_collapsed;
         self.translate.check_idle_unload(self.snapshot.ai_auto_unload_secs);
         self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
         if self.decode_ms.is_none() && self.snapshot.viewer.load_status == LoadStatus::Ready {

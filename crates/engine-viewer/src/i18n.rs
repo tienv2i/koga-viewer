@@ -134,6 +134,8 @@ pub const VIEWER_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("viewer.extra_tools.ai_watermark_remover", "AI Watermark Remover", "Xoá watermark AI"),
     ("viewer.extra_tools.gemini_logo_remover", "Gemini Logo Remover", "Xoá logo Gemini"),
     ("viewer.extra_tools.no_image", "Open an image to use this tool.", "Mở một ảnh để sử dụng công cụ này."),
+    ("viewer.sidebar.collapse", "Collapse Panel", "Thu gọn bảng"),
+    ("viewer.sidebar.expand", "Expand Panel", "Mở rộng bảng"),
     ("viewer.view_mode.tip", "View Mode (M)", "Chế độ xem (M)"),
     ("viewer.view_mode.single", "Single", "Đơn"),
     ("viewer.view_mode.dual", "Dual", "Đôi"),

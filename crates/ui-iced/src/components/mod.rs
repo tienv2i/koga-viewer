@@ -5,6 +5,7 @@ pub mod color_adjust_sidebar;
 pub mod denoise_sidebar;
 pub mod dialog_host;
 pub mod extra_tools_sidebar;
+pub mod right_dock;
 pub mod status_bar;
 pub mod top_toolbar;
 pub mod translate_overlay;
