@@ -63,6 +63,8 @@ use crate::translate_controller::{
 };
 
 const MAX_ICED_CACHED_TILES: usize = 64;
+const DEFAULT_SIDEBAR_WIDTH: f32 = 340.0;
+const MIN_SIDEBAR_WIDTH: f32 = 260.0;
 
 /// Launches the `iced` + `wgpu` image viewer backed by Engine Core.
 pub fn run_gui(
@@ -271,7 +273,7 @@ impl GuiApp {
             dialog_resizing: false,
             dialog_resize_cursor: None,
             dialog_size: None,
-            sidebar_width: 280.0,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_resizing: false,
             sidebar_resize_cursor: None,
             quick_edit: QuickEditController::default(),
@@ -1329,8 +1331,8 @@ impl GuiApp {
             return 0.0;
         }
         let content_w = (self.window_size.width - self.frame_inset() * 2.0).max(320.0);
-        let max_w = (content_w * 0.45).max(220.0);
-        self.sidebar_width.clamp(220.0, max_w)
+        let max_w = (content_w * 0.50).max(MIN_SIDEBAR_WIDTH);
+        self.sidebar_width.clamp(MIN_SIDEBAR_WIDTH, max_w)
     }
 
     fn dismiss_menus(&mut self) {
@@ -1595,9 +1597,9 @@ impl GuiApp {
         if self.sidebar_resizing {
             if let Some(prev) = self.sidebar_resize_cursor.replace(pos) {
                 let content_w = (self.window_size.width - self.frame_inset() * 2.0).max(320.0);
-                let max_w = (content_w * 0.45).max(220.0);
+                let max_w = (content_w * 0.50).max(MIN_SIDEBAR_WIDTH);
                 let dx = prev.x - pos.x;
-                self.sidebar_width = (self.sidebar_width + dx).clamp(220.0, max_w);
+                self.sidebar_width = (self.sidebar_width + dx).clamp(MIN_SIDEBAR_WIDTH, max_w);
             }
             return Task::none();
         }
