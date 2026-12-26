@@ -49,8 +49,12 @@ struct SharedState {
     shutdown: bool,
     probe_queue: VecDeque<ProbeJob>,
     probe_queued: HashSet<ProbeJob>,
+    probe_in_flight: HashSet<ProbeJob>,
+    failed_probes: HashSet<(u64, PathBuf)>,
     page_queue: VecDeque<PageJob>,
     page_queued: HashSet<PageJob>,
+    page_in_flight: HashSet<PageJob>,
+    failed_pages: HashSet<(u64, PathBuf)>,
     completed_dims: Vec<ProbedDimEvent>,
     completed_pages: Vec<DecodedPageEvent>,
 }
@@ -68,8 +72,12 @@ impl PageDecodeCoordinator {
                 shutdown: false,
                 probe_queue: VecDeque::new(),
                 probe_queued: HashSet::new(),
+                probe_in_flight: HashSet::new(),
+                failed_probes: HashSet::new(),
                 page_queue: VecDeque::new(),
                 page_queued: HashSet::new(),
+                page_in_flight: HashSet::new(),
+                failed_pages: HashSet::new(),
                 completed_dims: Vec::new(),
                 completed_pages: Vec::new(),
             }),
@@ -94,8 +102,12 @@ impl PageDecodeCoordinator {
             st.epoch = epoch;
             st.probe_queue.clear();
             st.probe_queued.clear();
+            st.probe_in_flight.clear();
+            st.failed_probes.clear();
             st.page_queue.clear();
             st.page_queued.clear();
+            st.page_in_flight.clear();
+            st.failed_pages.clear();
             st.completed_dims.clear();
             st.completed_pages.clear();
         }
@@ -110,8 +122,11 @@ impl PageDecodeCoordinator {
             }
             let mut added = false;
             for path in paths {
+                if st.failed_probes.contains(&(epoch, path.clone())) {
+                    continue;
+                }
                 let job = ProbeJob { epoch, path: path.clone() };
-                if st.probe_queued.insert(job.clone()) {
+                if !st.probe_in_flight.contains(&job) && st.probe_queued.insert(job.clone()) {
                     st.probe_queue.push_back(job);
                     added = true;
                 }
@@ -130,12 +145,15 @@ impl PageDecodeCoordinator {
                 return;
             }
             let cap = target_edge.clamp(256, 4096);
-            // Keep queue tightly focused on the latest visible window.
+            // Keep pending queue focused on the latest visible window without duplicating in-flight jobs.
             st.page_queue.clear();
             st.page_queued.clear();
             for path in paths {
+                if st.failed_pages.contains(&(epoch, path.clone())) {
+                    continue;
+                }
                 let job = PageJob { epoch, path: path.clone(), target_edge: cap };
-                if st.page_queued.insert(job.clone()) {
+                if !st.page_in_flight.contains(&job) && st.page_queued.insert(job.clone()) {
                     st.page_queue.push_back(job);
                 }
             }
@@ -187,12 +205,15 @@ fn worker_loop(shared: Arc<(Mutex<SharedState>, Condvar)>, wake: Arc<dyn Fn() + 
             if st.shutdown {
                 break;
             }
-            if let Some(p) = st.probe_queue.pop_front() {
-                st.probe_queued.remove(&p);
-                Some(NextWork::Probe(p))
-            } else if let Some(pg) = st.page_queue.pop_front() {
+            // Prioritize visible page decodes ahead of background header probes so Dual/Manhwa pages appear immediately.
+            if let Some(pg) = st.page_queue.pop_front() {
                 st.page_queued.remove(&pg);
+                st.page_in_flight.insert(pg.clone());
                 Some(NextWork::Page(pg))
+            } else if let Some(p) = st.probe_queue.pop_front() {
+                st.probe_queued.remove(&p);
+                st.probe_in_flight.insert(p.clone());
+                Some(NextWork::Probe(p))
             } else {
                 None
             }
@@ -204,33 +225,67 @@ fn worker_loop(shared: Arc<(Mutex<SharedState>, Condvar)>, wake: Arc<dyn Fn() + 
 
         match work {
             NextWork::Probe(job) => {
-                if let Ok((w, h)) = probe_fast_dimensions(&job.path)
-                    && let Ok(mut st) = lock.lock()
-                    && !st.shutdown
-                    && st.epoch == job.epoch
-                {
-                    st.completed_dims.push(ProbedDimEvent { epoch: job.epoch, path: job.path, width: w, height: h });
-                    drop(st);
+                let probed = probe_fast_dimensions(&job.path);
+                let should_wake = if let Ok(mut st) = lock.lock() {
+                    st.probe_in_flight.remove(&job);
+                    if st.shutdown || st.epoch != job.epoch {
+                        false
+                    } else {
+                        match probed {
+                            Ok((w, h)) => {
+                                st.completed_dims.push(ProbedDimEvent {
+                                    epoch: job.epoch,
+                                    path: job.path,
+                                    width: w,
+                                    height: h,
+                                });
+                                // Coalesce UI wakeups so probing a large folder does not spam redraws.
+                                st.probe_queue.is_empty() || st.completed_dims.len().is_multiple_of(8)
+                            }
+                            Err(_) => {
+                                st.failed_probes.insert((job.epoch, job.path));
+                                false
+                            }
+                        }
+                    }
+                } else {
+                    false
+                };
+                if should_wake {
                     wake();
                 }
             }
             NextWork::Page(job) => {
-                if let Ok((ow, oh, dw, dh, rgba)) = decode_page_rgba8(&job.path, job.target_edge)
-                    && let Ok(mut st) = lock.lock()
-                    && !st.shutdown
-                    && st.epoch == job.epoch
-                {
-                    st.completed_pages.push(DecodedPageEvent {
-                        epoch: job.epoch,
-                        path: job.path,
-                        target_edge: job.target_edge,
-                        orig_width: ow,
-                        orig_height: oh,
-                        width: dw,
-                        height: dh,
-                        rgba8: Arc::new(rgba),
-                    });
-                    drop(st);
+                let decoded = decode_page_rgba8(&job.path, job.target_edge);
+                let should_wake = if let Ok(mut st) = lock.lock() {
+                    st.page_in_flight.remove(&job);
+                    if st.shutdown || st.epoch != job.epoch {
+                        false
+                    } else {
+                        match decoded {
+                            Ok((ow, oh, dw, dh, rgba)) => {
+                                st.completed_pages.push(DecodedPageEvent {
+                                    epoch: job.epoch,
+                                    path: job.path,
+                                    target_edge: job.target_edge,
+                                    orig_width: ow,
+                                    orig_height: oh,
+                                    width: dw,
+                                    height: dh,
+                                    rgba8: Arc::new(rgba),
+                                });
+                                true
+                            }
+                            Err(_) => {
+                                st.failed_pages.insert((job.epoch, job.path));
+                                false
+                            }
+                        }
+                    }
+                } else {
+                    false
+                };
+                if should_wake {
                     wake();
                 }
             }

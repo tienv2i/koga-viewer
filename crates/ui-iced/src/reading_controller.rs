@@ -82,6 +82,19 @@ impl ReadingController {
 
         if let Some(img) = &snap.viewer.image {
             self.dims.insert(img.path.clone(), (img.width, img.height));
+            // Cache the active single-page handle so switching spreads never flickers a gray placeholder.
+            if snap.viewer.view_mode != ViewMode::Single
+                && let Some(handle) = &snap.image_handle
+            {
+                let loaded_edge = if img.overview_width >= img.width && img.overview_height >= img.height {
+                    4096
+                } else {
+                    img.overview_width.max(img.overview_height)
+                };
+                if self.handles.get(&img.path).is_none_or(|(_, _, te, _)| *te < loaded_edge) {
+                    self.insert_handle(img.path.clone(), img.width, img.height, loaded_edge, handle.clone());
+                }
+            }
         }
 
         if snap.viewer.view_mode == ViewMode::Single {
@@ -105,8 +118,12 @@ impl ReadingController {
         for ev in self.coord.poll_pages() {
             if ev.epoch == epoch {
                 self.dims.insert(ev.path.clone(), (ev.orig_width, ev.orig_height));
-                let handle = Handle::from_rgba(ev.width, ev.height, ev.rgba8.as_ref().clone());
-                self.insert_handle(ev.path, ev.orig_width, ev.orig_height, ev.target_edge, handle);
+                let effective_edge =
+                    if ev.width >= ev.orig_width && ev.height >= ev.orig_height { 4096 } else { ev.target_edge };
+                if self.handles.get(&ev.path).is_none_or(|(_, _, te, _)| *te < effective_edge) {
+                    let handle = Handle::from_rgba(ev.width, ev.height, ev.rgba8.as_ref().clone());
+                    self.insert_handle(ev.path, ev.orig_width, ev.orig_height, effective_edge, handle);
+                }
             }
         }
 
@@ -306,23 +323,30 @@ impl ReadingController {
         let spread = spreads.iter().copied().find(|s| s.contains(cur)).unwrap_or(PageSpread::Solo(cur));
         let (left_idx, right_opt) = spread.visual_slots(snap.viewer.manga_rtl);
 
-        let target_edge = (bounds.width.max(bounds.height) * 1.5).round().clamp(1024.0, 4096.0) as u32;
+        let target_edge = quantize_target_edge(bounds.width.max(bounds.height) * 1.5);
         let mut wanted = vec![playlist[left_idx].path.clone()];
         if let Some(ridx) = right_opt {
             wanted.push(playlist[ridx].path.clone());
         }
-        // Prefetch neighbouring spread pages.
-        if let Some(next_idx) = step_spread_index(&spreads, cur, 1)
-            && let Some(entry) = playlist.get(next_idx)
-        {
-            wanted.push(entry.path.clone());
+        // Prefetch both pages of the next and previous spreads for instant zero-flicker page turns.
+        for delta in [1isize, -1isize] {
+            if let Some(adj_idx) = step_spread_index(&spreads, cur, delta)
+                && let Some(adj_spread) = spreads.iter().copied().find(|s| s.contains(adj_idx))
+            {
+                let (al, ar) = adj_spread.visual_slots(snap.viewer.manga_rtl);
+                if let Some(e) = playlist.get(al) {
+                    wanted.push(e.path.clone());
+                }
+                if let Some(ri) = ar
+                    && let Some(e) = playlist.get(ri)
+                {
+                    wanted.push(e.path.clone());
+                }
+            }
         }
         let need_decode: Vec<PathBuf> = wanted
             .into_iter()
-            .filter(|p| {
-                let is_cur_loaded = snap.viewer.image.as_ref().is_some_and(|im| im.path == *p);
-                !is_cur_loaded && self.handles.get(p).is_none_or(|(_, _, te, _)| *te < target_edge)
-            })
+            .filter(|p| self.handles.get(p).is_none_or(|(ow, oh, te, _)| *te < target_edge && (*ow).max(*oh) > *te))
             .collect();
         if !need_decode.is_empty() {
             self.coord.request_pages(epoch, target_edge, &need_decode);
@@ -380,7 +404,7 @@ impl ReadingController {
         }
         let gap = f32::from(snap.viewer.manga_page_gap);
         let col_w = self.manhwa_column_width(snap, bounds);
-        let target_edge = (col_w * 1.5).round().clamp(512.0, 4096.0) as u32;
+        let target_edge = quantize_target_edge(col_w * 1.5);
         let total_height = self.manhwa_total_height(snap, bounds);
         let max_scroll = (total_height - bounds.height).max(0.0);
         self.scroll_y = self.scroll_y.clamp(0.0, max_scroll);
@@ -404,7 +428,7 @@ impl ReadingController {
             let page_bottom = y + h;
             if page_bottom >= prefetch_top
                 && y <= prefetch_bottom
-                && self.handles.get(&entry.path).is_none_or(|(_, _, te, _)| *te < target_edge)
+                && self.handles.get(&entry.path).is_none_or(|(ow, oh, te, _)| *te < target_edge && (*ow).max(*oh) > *te)
             {
                 to_decode.push(entry.path.clone());
             }
@@ -550,6 +574,21 @@ fn clamp_rect_to_natural(page_rect: Rectangle, nat_w: u32, nat_h: u32, sel: Rect
     let rw = ((bw * sx).round() as u32).max(4).min(nat_w.saturating_sub(rx));
     let rh = ((bh * sy).round() as u32).max(4).min(nat_h.saturating_sub(ry));
     Some([rx, ry, rw, rh])
+}
+
+/// Buckets decode target edges to discrete tiers so tiny window resizes never re-decode pages.
+fn quantize_target_edge(raw: f32) -> u32 {
+    if raw <= 1024.0 {
+        1024
+    } else if raw <= 1536.0 {
+        1536
+    } else if raw <= 2048.0 {
+        2048
+    } else if raw <= 3072.0 {
+        3072
+    } else {
+        4096
+    }
 }
 
 #[cfg(test)]
