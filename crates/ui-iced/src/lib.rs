@@ -8,6 +8,7 @@ mod preview_worker;
 mod quick_edit_controller;
 pub mod reading_controller;
 pub mod snapshot;
+pub mod translate_controller;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -54,7 +55,11 @@ use crate::denoise_controller::{DenoiseAction, DenoiseController};
 use crate::quick_edit_controller::{QuickEditAction, QuickEditController};
 use crate::reading_controller::ReadingController;
 use crate::snapshot::{
-    BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, UiMessage, UiSnapshot, ViewModeMsg, WatermarkMsg,
+    BgRemoveMsg, ThumbHandleMap, TileEntry, TileHandleMap, TileKey, TranslateMsg, UiMessage, UiSnapshot, ViewModeMsg,
+    WatermarkMsg,
+};
+use crate::translate_controller::{
+    TranslateAction, TranslateController, run_download_ocr_task, run_ocr_task, run_warmup_ocr_task,
 };
 
 const MAX_ICED_CACHED_TILES: usize = 64;
@@ -171,6 +176,7 @@ struct GuiApp {
     color_adjust: ColorAdjustController,
     ai_tools: AiToolsController,
     reading: ReadingController,
+    translate: TranslateController,
     view_mode_popover_open: bool,
     translate_overlay_open: bool,
     last_dialog_id: Option<u64>,
@@ -220,6 +226,20 @@ impl GuiApp {
         let last_fullscreen = snapshot.viewer.fullscreen;
         let last_dialog_id = snapshot.ui.dialogs.last().map(|d| d.id);
         let last_thumb_epoch = snapshot.viewer.playlist_epoch;
+        let mut translate = TranslateController::default();
+        if let Ok(guard) = session.lock()
+            && let Ok(settings) = guard.slot::<AppSettings>()
+        {
+            if let Some(eng) = photon_image_viewer_codecs::OcrEngine::from_id(settings.ocr_default_engine.as_str()) {
+                translate.engine = eng;
+            }
+            if !settings.ocr_source_lang.trim().is_empty() {
+                translate.source_lang = settings.ocr_source_lang.clone();
+            }
+            if !settings.ocr_target_lang.trim().is_empty() {
+                translate.target_lang = settings.ocr_target_lang.clone();
+            }
+        }
         let app = Self {
             session,
             wake_tx_slot,
@@ -259,6 +279,7 @@ impl GuiApp {
             color_adjust: ColorAdjustController::default(),
             ai_tools: AiToolsController::new(Arc::clone(&wake_fn)),
             reading: ReadingController::new(wake_fn),
+            translate,
             view_mode_popover_open: false,
             translate_overlay_open: false,
             last_dialog_id,
@@ -361,9 +382,18 @@ impl GuiApp {
                     self.dismiss_menus();
                     self.translate_overlay_open = !self.translate_overlay_open;
                     self.snapshot.translate_overlay_open = self.translate_overlay_open;
+                    let [cw, ch] = self.canvas_size();
+                    let bounds = Size::new(cw, ch);
+                    if self.translate_overlay_open {
+                        let action = self.translate.on_open();
+                        self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+                        return self.execute_translate_action(action);
+                    }
+                    self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
                 }
                 Task::none()
             }
+            UiMessage::Translate(msg) => self.handle_translate_message(msg, locked),
             UiMessage::Kit(ev) => self.handle_kit_event(ev, locked),
             UiMessage::QuickEdit(msg) => {
                 if locked {
@@ -627,6 +657,10 @@ impl GuiApp {
                 if self.context_menu.is_some() || self.app_menu_open || self.view_mode_popover_open {
                     self.dismiss_menus();
                     Task::none()
+                } else if self.translate_overlay_open {
+                    self.translate_overlay_open = false;
+                    self.snapshot.translate_overlay_open = false;
+                    Task::none()
                 } else if let Some(dlg) = self.snapshot.ui.dialogs.last() {
                     let id = dlg.id;
                     self.dispatch_gui(
@@ -790,6 +824,42 @@ impl GuiApp {
             self.snapshot.collapsed_cards.remove(&id);
         }
         Task::none()
+    }
+
+    fn handle_translate_message(&mut self, msg: TranslateMsg, locked: bool) -> Task<UiMessage> {
+        if locked || !self.snapshot.ui.ocr_translate_enabled {
+            return Task::none();
+        }
+        if let TranslateMsg::DragMove(pt) = msg {
+            self.canvas_pointer = Some(pt);
+            self.snapshot.canvas_pointer = Some(pt);
+        }
+        let [cw, ch] = self.canvas_size();
+        let bounds = Size::new(cw, ch);
+        let action = self.translate.handle_message(msg, &self.snapshot, &self.reading, bounds);
+        self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+        self.execute_translate_action(action)
+    }
+
+    fn execute_translate_action(&mut self, action: TranslateAction) -> Task<UiMessage> {
+        match action {
+            TranslateAction::None => Task::none(),
+            TranslateAction::WarmUp(runtime, engine) => {
+                Task::perform(async move { run_warmup_ocr_task(runtime, engine) }, |res| {
+                    UiMessage::Translate(TranslateMsg::WarmUpFinished(res))
+                })
+            }
+            TranslateAction::DownloadModel(engine) => {
+                Task::perform(async move { run_download_ocr_task(engine) }, |res| {
+                    UiMessage::Translate(TranslateMsg::DownloadFinished(res))
+                })
+            }
+            TranslateAction::RunOcr(runtime, req) => {
+                Task::perform(async move { run_ocr_task(runtime, req) }, |(path, replace_all, outcome)| {
+                    UiMessage::Translate(TranslateMsg::OcrFinished { path, replace_all, outcome })
+                })
+            }
+        }
     }
 
     fn handle_color_adjust_message(&mut self, msg: snapshot::ColorAdjustMsg, locked: bool) -> Task<UiMessage> {
@@ -1103,17 +1173,25 @@ impl GuiApp {
             (self.window_size.height - inset * 2.0).max(100.0),
         );
 
+        let canvas_base: Element<'_, UiMessage> =
+            if self.translate_overlay_open && self.snapshot.ui.ocr_translate_enabled && !self.snapshot.is_ui_locked() {
+                components::translate_overlay::overlay(
+                    tokens,
+                    components::canvas_view::view(tokens, &self.snapshot, logical_id),
+                    &self.snapshot,
+                )
+            } else {
+                components::canvas_view::view(tokens, &self.snapshot, logical_id)
+            };
+
         let canvas_area: Element<'_, UiMessage> = if self.snapshot.viewer.extra_tools_open {
             let sw = self.effective_sidebar_width();
-            row![
-                components::canvas_view::view(tokens, &self.snapshot, logical_id),
-                components::extra_tools_sidebar::view(tokens, &self.snapshot, sw),
-            ]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
+            row![canvas_base, components::extra_tools_sidebar::view(tokens, &self.snapshot, sw)]
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into()
         } else {
-            components::canvas_view::view(tokens, &self.snapshot, logical_id)
+            canvas_base
         };
 
         let toolbar_bottom_radius = if self.snapshot.ui.show_status_bar { 0.0 } else { bottom_radius };
@@ -1299,6 +1377,9 @@ impl GuiApp {
             let bounds = Size::new(canvas_size[0], canvas_size[1]);
             let next_idx = self.reading.scroll_manhwa(-wheel_delta * 2.2, &self.snapshot, bounds);
             self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+            if self.translate_overlay_open {
+                self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+            }
             if let Some(index) = next_idx {
                 let cmd = CommandInvocation::new("viewer.nav.select", json!({ "index": index }));
                 return self.dispatch_gui("win:1".to_string(), "manhwa.scroll".to_string(), cmd);
@@ -1418,6 +1499,10 @@ impl GuiApp {
         }
         self.update_visible_tiles();
         self.snapshot.tile_handles = self.tile_handles.clone();
+        if self.translate_overlay_open {
+            let [cw, ch] = self.canvas_size();
+            self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, Size::new(cw, ch));
+        }
         Task::none()
     }
 
@@ -1475,12 +1560,15 @@ impl GuiApp {
         self.color_adjust.sync_into_snapshot(&mut self.snapshot);
         self.ai_tools.sync_into_snapshot(&mut self.snapshot);
         let [cw, ch] = self.canvas_size();
-        self.reading.sync_into_snapshot(&mut self.snapshot, Size::new(cw, ch));
+        let bounds = Size::new(cw, ch);
+        self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
         self.snapshot.view_mode_popover_open = self.view_mode_popover_open;
         if !self.snapshot.ui.ocr_translate_enabled {
             self.translate_overlay_open = false;
         }
         self.snapshot.translate_overlay_open = self.translate_overlay_open;
+        self.translate.check_idle_unload(self.snapshot.ai_auto_unload_secs);
+        self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
         if self.decode_ms.is_none() && self.snapshot.viewer.load_status == LoadStatus::Ready {
             self.decode_ms = Some(self.start_time.elapsed().as_secs_f64() * 1000.0);
         }

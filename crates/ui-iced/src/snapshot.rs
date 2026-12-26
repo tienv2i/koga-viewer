@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use iced::futures::channel::mpsc;
 use iced::widget::image::Handle;
 use iced::{Point, Size, mouse, window};
+use photon_image_viewer_codecs::{OcrEngine, TranslationBlock};
 use photon_image_viewer_engine::{
     AppConfig, BgEngineKind, BgOutputKind, BgPreviewKind, BgRemoveState, ColorAdjustParams, ColorAdjustPreset,
     ColorAdjustState, ControlStatus, DebugLogEntry, DenoiseMethodKind, DenoiseState, EditAnchor9, EditFitMode,
@@ -20,6 +21,7 @@ use photon_image_viewer_ui_kit::{CropDragHandle, ShortcutAction, SizeFormState};
 use serde_json::Value;
 
 use crate::reading_controller::ReadingViewData;
+use crate::translate_controller::TranslateViewData;
 
 pub type TileKey = (u64, u8, u32, u32);
 pub type TileEntry = (u32, u32, Handle);
@@ -89,6 +91,8 @@ pub struct UiSnapshot {
     pub wm_draft_sensitivity: u8,
     pub collapsed_cards: BTreeSet<String>,
     pub reading: ReadingViewData,
+    pub translate: TranslateViewData,
+    pub ai_auto_unload_secs: u32,
     pub view_mode_popover_open: bool,
     pub translate_overlay_open: bool,
     pub image_handle: Option<Handle>,
@@ -169,6 +173,8 @@ impl Default for UiSnapshot {
             wm_draft_sensitivity: 55,
             collapsed_cards: BTreeSet::new(),
             reading: ReadingViewData::default(),
+            translate: TranslateViewData::default(),
+            ai_auto_unload_secs: 300,
             view_mode_popover_open: false,
             translate_overlay_open: false,
             image_handle: None,
@@ -210,6 +216,8 @@ impl UiSnapshot {
         let can_redo = session.can_redo();
         let controls = ui.control_statuses(session);
         let config = session.slot::<AppConfig>().cloned().unwrap_or_default();
+        let ai_auto_unload_secs =
+            session.slot::<photon_image_viewer_engine::AppSettings>().map_or(300, |s| s.ai_auto_unload_secs);
         let debug_logs = session.debug_logs().iter().cloned().collect();
 
         let image_handle = viewer.image.as_ref().map(|img| {
@@ -297,6 +305,8 @@ impl UiSnapshot {
             wm_lama_downloading: false,
             wm_error: None,
             reading: ReadingViewData::default(),
+            translate: TranslateViewData::default(),
+            ai_auto_unload_secs,
             view_mode_popover_open: false,
             translate_overlay_open: false,
             image_handle,
@@ -600,12 +610,33 @@ pub enum ViewModeMsg {
     SetManhwaFit(ManhwaFitMode),
 }
 
+#[derive(Debug, Clone)]
+pub enum TranslateMsg {
+    SetEngine(OcrEngine),
+    SetSourceLang(String),
+    SetTargetLang(String),
+    SetOcrOnly(bool),
+    ToggleTranslucent,
+    WarmUp,
+    WarmUpFinished(Result<(), String>),
+    DownloadModel,
+    DownloadFinished(Result<(), String>),
+    ScanActivePage,
+    DragStart(Point),
+    DragMove(Point),
+    DragEnd,
+    OcrFinished { path: PathBuf, replace_all: bool, outcome: Result<Vec<TranslationBlock>, String> },
+    SaveSidecar,
+    ClearPage,
+}
+
 /// Messages produced by pure UI components and runtime subscriptions.
 #[derive(Debug, Clone)]
 pub enum UiMessage {
     ToggleWidgetCard(String),
     ViewMode(ViewModeMsg),
     ToggleTranslateOverlay,
+    Translate(TranslateMsg),
     Kit(KitEvent),
     QuickEdit(QuickEditMsg),
     Denoise(DenoiseMsg),

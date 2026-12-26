@@ -14,6 +14,8 @@ pub mod gemini_dewatermark;
 pub mod icns;
 pub mod jp2;
 pub mod mime;
+pub mod ocr_onnx;
+pub mod ocr_translate;
 pub mod page_cache;
 pub mod probe;
 pub mod stream;
@@ -54,6 +56,14 @@ pub use gemini_dewatermark::{
 pub use icns::decode_icns_from_bytes;
 pub use jp2::{decode_jp2_from_bytes, decode_jp2_overview_from_path, probe_jp2_dimensions};
 pub use mime::{SUPPORTED_IMAGE_MIME_TYPES, detect_mime_type, mime_from_extension};
+pub use ocr_onnx::{
+    LazyOcrRuntime, OcrEngine, OcrModelAsset, delete_ocr_models, download_ocr_models, is_ocr_model_downloaded,
+    ocr_asset_path, ocr_model_assets,
+};
+pub use ocr_translate::{
+    OcrTranslateRequest, TranslationBlock, delete_translation_sidecar, google_translate_ureq, load_and_crop_for_ocr,
+    load_translation_sidecar, run_ocr_and_translate, save_translation_sidecar, translation_sidecar_path,
+};
 pub use page_cache::{DecodedPageEvent, PageDecodeCoordinator, ProbedDimEvent};
 pub use probe::{decode_page_rgba8, parse_isobmff_dimensions, probe_fast_dimensions};
 pub use stream::{OverviewAccumulator, stream_file_overview};

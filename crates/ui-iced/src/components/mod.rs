@@ -7,4 +7,5 @@ pub mod dialog_host;
 pub mod extra_tools_sidebar;
 pub mod status_bar;
 pub mod top_toolbar;
+pub mod translate_overlay;
 pub mod view_mode_popover;

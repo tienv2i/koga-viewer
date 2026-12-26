@@ -2735,6 +2735,8 @@ dependencies = [
  "ort",
  "photon-image-viewer-engine-core",
  "png",
+ "serde",
+ "serde_json",
  "tiff",
  "ureq",
 ]

@@ -15,4 +15,6 @@ png = { workspace = true }
 tiff = { workspace = true }
 ort = { workspace = true }
 ureq = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 photon-image-viewer-engine-core = { workspace = true }
