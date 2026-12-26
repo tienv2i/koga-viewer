@@ -13,6 +13,12 @@ pub struct ShortcutModifiers {
 pub enum ShortcutKey {
     Left,
     Right,
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Home,
+    End,
     Space,
     Delete,
     Escape,
@@ -29,10 +35,22 @@ pub enum ShortcutKey {
     Char(char),
 }
 
+/// Directional scroll / pagination key actions interpreted per active view mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NavKeyAction {
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+}
+
 /// Viewer or chrome action triggered by a keyboard shortcut.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShortcutAction {
     DismissOverlayOrFullscreen,
+    Nav(NavKeyAction),
     Command { control_id: &'static str, command_id: &'static str },
 }
 
@@ -71,6 +89,12 @@ pub fn resolve_viewer_shortcut(key: ShortcutKey, mods: ShortcutModifiers) -> Opt
         ShortcutKey::F11 => cmd("key.fullscreen", "viewer.fullscreen.toggle"),
         ShortcutKey::Left => cmd("key.prev", "viewer.nav.prev"),
         ShortcutKey::Right => cmd("key.next", "viewer.nav.next"),
+        ShortcutKey::Up => Some(ShortcutAction::Nav(NavKeyAction::Up)),
+        ShortcutKey::Down => Some(ShortcutAction::Nav(NavKeyAction::Down)),
+        ShortcutKey::PageUp => Some(ShortcutAction::Nav(NavKeyAction::PageUp)),
+        ShortcutKey::PageDown => Some(ShortcutAction::Nav(NavKeyAction::PageDown)),
+        ShortcutKey::Home => Some(ShortcutAction::Nav(NavKeyAction::Home)),
+        ShortcutKey::End => Some(ShortcutAction::Nav(NavKeyAction::End)),
         ShortcutKey::Space => cmd("key.slideshow", "viewer.slideshow.toggle"),
         ShortcutKey::Delete => cmd("key.delete", "viewer.trash"),
         ShortcutKey::Plus | ShortcutKey::Equals => cmd("key.zoom_in", "viewer.zoom.in"),
@@ -136,5 +160,19 @@ mod tests {
             resolve_viewer_shortcut(ShortcutKey::Escape, none),
             Some(ShortcutAction::DismissOverlayOrFullscreen)
         );
+    }
+
+    #[test]
+    fn resolves_directional_and_pagination_shortcuts() {
+        let none = ShortcutModifiers::default();
+        assert_eq!(resolve_viewer_shortcut(ShortcutKey::Up, none), Some(ShortcutAction::Nav(NavKeyAction::Up)));
+        assert_eq!(resolve_viewer_shortcut(ShortcutKey::Down, none), Some(ShortcutAction::Nav(NavKeyAction::Down)));
+        assert_eq!(resolve_viewer_shortcut(ShortcutKey::PageUp, none), Some(ShortcutAction::Nav(NavKeyAction::PageUp)));
+        assert_eq!(
+            resolve_viewer_shortcut(ShortcutKey::PageDown, none),
+            Some(ShortcutAction::Nav(NavKeyAction::PageDown))
+        );
+        assert_eq!(resolve_viewer_shortcut(ShortcutKey::Home, none), Some(ShortcutAction::Nav(NavKeyAction::Home)));
+        assert_eq!(resolve_viewer_shortcut(ShortcutKey::End, none), Some(ShortcutAction::Nav(NavKeyAction::End)));
     }
 }

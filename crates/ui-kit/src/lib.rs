@@ -38,7 +38,7 @@ pub use menu_bar::{
     MENU_VIEWPORT_MARGIN_PX, MENU_WIDTH_MAX_PX, MENU_WIDTH_MIN_PX, MenuBarMetrics, MenuBarModel, MenuNode, TopMenuSpec,
     compute_menu_nodes_width, compute_menu_rows_width, estimate_menu_text_width,
 };
-pub use shortcuts::{ShortcutAction, ShortcutKey, ShortcutModifiers, resolve_viewer_shortcut};
+pub use shortcuts::{NavKeyAction, ShortcutAction, ShortcutKey, ShortcutModifiers, resolve_viewer_shortcut};
 pub use size_form::{
     CROP_PRESETS, CropDragHandle, RESIZE_PRESETS, SizeFormState, SizeLockField, SizeLocks, SizePresetSpec, SizeUnit,
     apply_crop_drag, format_hex_rgb, format_ratio, hit_test_crop_handle, parse_hex_rgba, parse_ratio, reduce_ratio,

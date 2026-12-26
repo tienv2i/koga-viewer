@@ -7,6 +7,7 @@ use photon_image_viewer_engine::{
 use photon_image_viewer_ui_iced_kit::image_stage::{ImageStage, MultiPageStage, PageQuad, TileQuad};
 use photon_image_viewer_ui_iced_kit::kit::{divider, edge_nav_pill, themed_toolbar, thumb_tile_button};
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{CropOverlay, RegionBoxOverlay};
+use photon_image_viewer_ui_iced_kit::scrollbar::overlay_scrollbar;
 use photon_image_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_stage};
 use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 use photon_image_viewer_ui_kit::CropDragHandle;
@@ -84,8 +85,14 @@ fn render_canvas<'a>(
         layers.push(wm_overlay);
     }
 
-    if let Some(nav_overlay) = render_edge_nav(tokens, snap, window_id, bounds) {
+    if snap.viewer.view_mode != ViewMode::ManhwaScroll
+        && let Some(nav_overlay) = render_edge_nav(tokens, snap, window_id, bounds)
+    {
         layers.push(nav_overlay);
+    }
+
+    if let Some(scrollbar_overlay) = render_vertical_scrollbar(tokens, snap, bounds) {
+        layers.push(scrollbar_overlay);
     }
 
     container(stack(layers).width(Length::Fill).height(Length::Fill))
@@ -93,6 +100,43 @@ fn render_canvas<'a>(
         .height(Length::Fill)
         .clip(true)
         .into()
+}
+
+fn render_vertical_scrollbar<'a>(
+    tokens: ThemeTokens,
+    snap: &'a UiSnapshot,
+    bounds: Size,
+) -> Option<Element<'a, UiMessage>> {
+    if snap.is_ui_locked() {
+        return None;
+    }
+    let (content_h, offset_y) = match snap.viewer.view_mode {
+        ViewMode::ManhwaScroll => {
+            if snap.reading.total_height <= bounds.height + 1.0 {
+                return None;
+            }
+            (snap.reading.total_height, snap.reading.scroll_y)
+        }
+        ViewMode::DualSpread => {
+            let draw_h = snap.reading.quads.iter().map(|q| q.rect.height).fold(0.0_f32, f32::max);
+            if draw_h <= bounds.height + 2.0 {
+                return None;
+            }
+            let max_pan = (draw_h - bounds.height) * 0.5;
+            (draw_h, (max_pan - snap.viewer.pan[1]).clamp(0.0, draw_h - bounds.height))
+        }
+        ViewMode::Single => {
+            let img = snap.viewer.image.as_ref()?;
+            let draw_h = img.height as f32 * snap.viewer.effective_zoom(bounds.width, bounds.height);
+            if draw_h <= bounds.height + 2.0 {
+                return None;
+            }
+            let max_pan = (draw_h - bounds.height) * 0.5;
+            (draw_h, (max_pan - snap.viewer.pan[1]).clamp(0.0, draw_h - bounds.height))
+        }
+    };
+    let bar = overlay_scrollbar(bounds.height, content_h, offset_y, tokens, UiMessage::ScrollbarSeek);
+    Some(container(bar).width(Length::Fill).height(Length::Fill).align_x(Alignment::End).into())
 }
 
 fn stage_element<'a>(stage: ImageStage, color_adjust: Option<[f32; 12]>) -> Element<'a, UiMessage> {

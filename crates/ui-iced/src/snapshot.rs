@@ -654,6 +654,7 @@ pub enum UiMessage {
     AutoHidePointerMove(Point),
     AutoHidePointerExit,
     CanvasScroll(mouse::ScrollDelta),
+    ScrollbarSeek(f32),
     FilmstripScroll(mouse::ScrollDelta),
     CanvasDragStart,
     CanvasPointerMove(Point),

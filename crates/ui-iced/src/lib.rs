@@ -44,8 +44,8 @@ use photon_image_viewer_ui_iced_kit::{
 };
 pub use photon_image_viewer_ui_iced_kit::{DEFAULT_FONT, NOTO_SANS_REGULAR, image_stage, kit, pill, theme};
 use photon_image_viewer_ui_kit::{
-    DialogMetrics, ShortcutAction, ShortcutKey, ShortcutModifiers, build_app_menu, build_canvas_context_menu,
-    compute_context_entries_width, resolve_viewer_shortcut,
+    DialogMetrics, NavKeyAction, ShortcutAction, ShortcutKey, ShortcutModifiers, build_app_menu,
+    build_canvas_context_menu, compute_context_entries_width, resolve_viewer_shortcut,
 };
 use serde_json::json;
 
@@ -377,22 +377,7 @@ impl GuiApp {
             UiMessage::EngineUpdated(_) => self.sync_from_engine(),
             UiMessage::ToggleWidgetCard(id) => self.handle_toggle_widget_card(id, locked),
             UiMessage::ViewMode(msg) => self.handle_view_mode_message(msg, locked),
-            UiMessage::ToggleTranslateOverlay => {
-                if !locked && self.snapshot.ui.ocr_translate_enabled && self.snapshot.viewer.image.is_some() {
-                    self.dismiss_menus();
-                    self.translate_overlay_open = !self.translate_overlay_open;
-                    self.snapshot.translate_overlay_open = self.translate_overlay_open;
-                    let [cw, ch] = self.canvas_size();
-                    let bounds = Size::new(cw, ch);
-                    if self.translate_overlay_open {
-                        let action = self.translate.on_open();
-                        self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
-                        return self.execute_translate_action(action);
-                    }
-                    self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
-                }
-                Task::none()
-            }
+            UiMessage::ToggleTranslateOverlay => self.handle_toggle_translate_overlay(locked),
             UiMessage::Translate(msg) => self.handle_translate_message(msg, locked),
             UiMessage::Kit(ev) => self.handle_kit_event(ev, locked),
             UiMessage::QuickEdit(msg) => {
@@ -526,6 +511,14 @@ impl GuiApp {
                 } else {
                     self.dismiss_menus();
                     self.handle_scroll(delta)
+                }
+            }
+            UiMessage::ScrollbarSeek(ratio) => {
+                if locked {
+                    Task::none()
+                } else {
+                    self.dismiss_menus();
+                    self.handle_scrollbar_seek(ratio)
                 }
             }
             UiMessage::FilmstripScroll(delta) => {
@@ -678,6 +671,17 @@ impl GuiApp {
                     Task::none()
                 }
             }
+            ShortcutAction::Nav(nav) if !locked => {
+                let allow_repeat = matches!(
+                    nav,
+                    NavKeyAction::Up | NavKeyAction::Down | NavKeyAction::PageUp | NavKeyAction::PageDown
+                );
+                if repeat && !allow_repeat {
+                    return Task::none();
+                }
+                self.dismiss_menus();
+                self.handle_nav_key(nav)
+            }
             ShortcutAction::Command { control_id, command_id } if !locked => {
                 let allow_repeat =
                     matches!(command_id, "viewer.zoom.in" | "viewer.zoom.out" | "viewer.nav.prev" | "viewer.nav.next");
@@ -743,6 +747,181 @@ impl GuiApp {
                     return Task::perform(run_save_file_async(id, spec), UiMessage::FilePicked);
                 }
                 Task::none()
+            }
+        }
+    }
+
+    fn handle_nav_key(&mut self, nav: NavKeyAction) -> Task<UiMessage> {
+        let [cw, ch] = self.canvas_size();
+        let bounds = Size::new(cw, ch);
+        let len = self.snapshot.viewer.playlist.len();
+        match self.snapshot.viewer.view_mode {
+            photon_image_viewer_engine::ViewMode::ManhwaScroll => {
+                let next_idx = match nav {
+                    NavKeyAction::Up => self.reading.scroll_manhwa(-120.0, &self.snapshot, bounds),
+                    NavKeyAction::Down => self.reading.scroll_manhwa(120.0, &self.snapshot, bounds),
+                    NavKeyAction::PageUp => self.reading.scroll_manhwa(-(ch * 0.85), &self.snapshot, bounds),
+                    NavKeyAction::PageDown => self.reading.scroll_manhwa(ch * 0.85, &self.snapshot, bounds),
+                    NavKeyAction::Home => self.reading.scroll_manhwa_to_top(&self.snapshot, bounds),
+                    NavKeyAction::End => self.reading.scroll_manhwa_to_bottom(&self.snapshot, bounds),
+                };
+                self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+                if self.translate_overlay_open {
+                    self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+                }
+                if let Some(index) = next_idx {
+                    let cmd = CommandInvocation::new("viewer.nav.select", json!({ "index": index }));
+                    return self.dispatch_gui("win:1".to_string(), "manhwa.nav".to_string(), cmd);
+                }
+                Task::none()
+            }
+            photon_image_viewer_engine::ViewMode::DualSpread => {
+                let draw_h = self.snapshot.reading.quads.iter().map(|q| q.rect.height).fold(0.0_f32, f32::max);
+                match nav {
+                    NavKeyAction::Home if len > 0 => self.dispatch_gui(
+                        "win:1".to_string(),
+                        "key.home".to_string(),
+                        CommandInvocation::new("viewer.nav.select", json!({ "index": 0 })),
+                    ),
+                    NavKeyAction::End if len > 0 => self.dispatch_gui(
+                        "win:1".to_string(),
+                        "key.end".to_string(),
+                        CommandInvocation::new("viewer.nav.select", json!({ "index": len - 1 })),
+                    ),
+                    NavKeyAction::Up if draw_h > ch + 2.0 => self.dispatch_view_only(
+                        "win:1".to_string(),
+                        "key.pan_up".to_string(),
+                        CommandInvocation::new(
+                            "viewer.pan.by",
+                            json!({ "dx": 0.0, "dy": 100.0, "canvas_size": [cw, ch] }),
+                        ),
+                    ),
+                    NavKeyAction::Down if draw_h > ch + 2.0 => self.dispatch_view_only(
+                        "win:1".to_string(),
+                        "key.pan_down".to_string(),
+                        CommandInvocation::new(
+                            "viewer.pan.by",
+                            json!({ "dx": 0.0, "dy": -100.0, "canvas_size": [cw, ch] }),
+                        ),
+                    ),
+                    NavKeyAction::Up | NavKeyAction::PageUp => {
+                        if let Some(index) = self.reading.step_dual_index(&self.snapshot, -1) {
+                            self.dispatch_gui(
+                                "win:1".to_string(),
+                                "key.page_up".to_string(),
+                                CommandInvocation::new("viewer.nav.select", json!({ "index": index })),
+                            )
+                        } else {
+                            Task::none()
+                        }
+                    }
+                    NavKeyAction::Down | NavKeyAction::PageDown => {
+                        if let Some(index) = self.reading.step_dual_index(&self.snapshot, 1) {
+                            self.dispatch_gui(
+                                "win:1".to_string(),
+                                "key.page_down".to_string(),
+                                CommandInvocation::new("viewer.nav.select", json!({ "index": index })),
+                            )
+                        } else {
+                            Task::none()
+                        }
+                    }
+                    _ => Task::none(),
+                }
+            }
+            photon_image_viewer_engine::ViewMode::Single => {
+                let draw_h = self
+                    .snapshot
+                    .viewer
+                    .image
+                    .as_ref()
+                    .map_or(0.0, |im| im.height as f32 * self.snapshot.viewer.effective_zoom(cw, ch));
+                match nav {
+                    NavKeyAction::Home if len > 0 => self.dispatch_gui(
+                        "win:1".to_string(),
+                        "key.home".to_string(),
+                        CommandInvocation::new("viewer.nav.select", json!({ "index": 0 })),
+                    ),
+                    NavKeyAction::End if len > 0 => self.dispatch_gui(
+                        "win:1".to_string(),
+                        "key.end".to_string(),
+                        CommandInvocation::new("viewer.nav.select", json!({ "index": len - 1 })),
+                    ),
+                    NavKeyAction::Up if draw_h > ch + 2.0 => self.dispatch_view_only(
+                        "win:1".to_string(),
+                        "key.pan_up".to_string(),
+                        CommandInvocation::new(
+                            "viewer.pan.by",
+                            json!({ "dx": 0.0, "dy": 100.0, "canvas_size": [cw, ch] }),
+                        ),
+                    ),
+                    NavKeyAction::Down if draw_h > ch + 2.0 => self.dispatch_view_only(
+                        "win:1".to_string(),
+                        "key.pan_down".to_string(),
+                        CommandInvocation::new(
+                            "viewer.pan.by",
+                            json!({ "dx": 0.0, "dy": -100.0, "canvas_size": [cw, ch] }),
+                        ),
+                    ),
+                    NavKeyAction::Up | NavKeyAction::PageUp => self.dispatch_gui(
+                        "win:1".to_string(),
+                        "key.page_up".to_string(),
+                        CommandInvocation::new("viewer.nav.prev", json!({})),
+                    ),
+                    NavKeyAction::Down | NavKeyAction::PageDown => self.dispatch_gui(
+                        "win:1".to_string(),
+                        "key.page_down".to_string(),
+                        CommandInvocation::new("viewer.nav.next", json!({})),
+                    ),
+                    _ => Task::none(),
+                }
+            }
+        }
+    }
+
+    fn handle_scrollbar_seek(&mut self, ratio: f32) -> Task<UiMessage> {
+        let [cw, ch] = self.canvas_size();
+        let bounds = Size::new(cw, ch);
+        let ratio = ratio.clamp(0.0, 1.0);
+        match self.snapshot.viewer.view_mode {
+            photon_image_viewer_engine::ViewMode::ManhwaScroll => {
+                let next_idx = self.reading.set_manhwa_scroll_ratio(ratio, &self.snapshot, bounds);
+                self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+                if self.translate_overlay_open {
+                    self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+                }
+                if let Some(index) = next_idx {
+                    let cmd = CommandInvocation::new("viewer.nav.select", json!({ "index": index }));
+                    return self.dispatch_gui("win:1".to_string(), "manhwa.scrollbar".to_string(), cmd);
+                }
+                Task::none()
+            }
+            photon_image_viewer_engine::ViewMode::DualSpread => {
+                let draw_h = self.snapshot.reading.quads.iter().map(|q| q.rect.height).fold(0.0_f32, f32::max);
+                if draw_h <= ch + 2.0 {
+                    return Task::none();
+                }
+                let max_pan = (draw_h - ch) * 0.5;
+                let target_pan_y = max_pan - ratio * (draw_h - ch);
+                let dy = target_pan_y - self.snapshot.viewer.pan[1];
+                let cmd =
+                    CommandInvocation::new("viewer.pan.by", json!({ "dx": 0.0, "dy": dy, "canvas_size": [cw, ch] }));
+                self.dispatch_view_only("win:1".to_string(), "dual.scrollbar".to_string(), cmd)
+            }
+            photon_image_viewer_engine::ViewMode::Single => {
+                let Some(img) = &self.snapshot.viewer.image else {
+                    return Task::none();
+                };
+                let draw_h = img.height as f32 * self.snapshot.viewer.effective_zoom(cw, ch);
+                if draw_h <= ch + 2.0 {
+                    return Task::none();
+                }
+                let max_pan = (draw_h - ch) * 0.5;
+                let target_pan_y = max_pan - ratio * (draw_h - ch);
+                let dy = target_pan_y - self.snapshot.viewer.pan[1];
+                let cmd =
+                    CommandInvocation::new("viewer.pan.by", json!({ "dx": 0.0, "dy": dy, "canvas_size": [cw, ch] }));
+                self.dispatch_view_only("win:1".to_string(), "single.scrollbar".to_string(), cmd)
             }
         }
     }
@@ -822,6 +1001,23 @@ impl GuiApp {
     fn handle_toggle_widget_card(&mut self, id: String, locked: bool) -> Task<UiMessage> {
         if !locked && !self.snapshot.collapsed_cards.insert(id.clone()) {
             self.snapshot.collapsed_cards.remove(&id);
+        }
+        Task::none()
+    }
+
+    fn handle_toggle_translate_overlay(&mut self, locked: bool) -> Task<UiMessage> {
+        if !locked && self.snapshot.ui.ocr_translate_enabled && self.snapshot.viewer.image.is_some() {
+            self.dismiss_menus();
+            self.translate_overlay_open = !self.translate_overlay_open;
+            self.snapshot.translate_overlay_open = self.translate_overlay_open;
+            let [cw, ch] = self.canvas_size();
+            let bounds = Size::new(cw, ch);
+            if self.translate_overlay_open {
+                let action = self.translate.on_open();
+                self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+                return self.execute_translate_action(action);
+            }
+            self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
         }
         Task::none()
     }
@@ -1451,6 +1647,21 @@ impl GuiApp {
         if dx.abs() < f32::EPSILON && dy.abs() < f32::EPSILON {
             return Task::none();
         }
+        if self.snapshot.viewer.view_mode == photon_image_viewer_engine::ViewMode::ManhwaScroll {
+            let [cw, ch] = self.canvas_size();
+            let bounds = Size::new(cw, ch);
+            self.reading.pan_manhwa_x(dx, &self.snapshot, bounds);
+            let next_idx = self.reading.scroll_manhwa(-dy, &self.snapshot, bounds);
+            self.reading.sync_into_snapshot(&mut self.snapshot, bounds);
+            if self.translate_overlay_open {
+                self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, bounds);
+            }
+            if let Some(index) = next_idx {
+                let cmd = CommandInvocation::new("viewer.nav.select", json!({ "index": index }));
+                return self.dispatch_gui("win:1".to_string(), "manhwa.drag".to_string(), cmd);
+            }
+            return Task::none();
+        }
         let cmd =
             CommandInvocation::new("viewer.pan.by", json!({ "dx": dx, "dy": dy, "canvas_size": self.canvas_size() }));
         self.dispatch_view_only("win:1".to_string(), "canvas.drag".to_string(), cmd)
@@ -1499,6 +1710,10 @@ impl GuiApp {
         }
         self.update_visible_tiles();
         self.snapshot.tile_handles = self.tile_handles.clone();
+        if self.snapshot.viewer.view_mode != photon_image_viewer_engine::ViewMode::Single {
+            let [cw, ch] = self.canvas_size();
+            self.reading.sync_into_snapshot(&mut self.snapshot, Size::new(cw, ch));
+        }
         if self.translate_overlay_open {
             let [cw, ch] = self.canvas_size();
             self.translate.sync_into_snapshot(&mut self.snapshot, &self.reading, Size::new(cw, ch));
@@ -1937,6 +2152,12 @@ fn map_iced_key(key: &keyboard::Key) -> Option<ShortcutKey> {
     match key {
         keyboard::Key::Named(Named::ArrowLeft) => Some(ShortcutKey::Left),
         keyboard::Key::Named(Named::ArrowRight) => Some(ShortcutKey::Right),
+        keyboard::Key::Named(Named::ArrowUp) => Some(ShortcutKey::Up),
+        keyboard::Key::Named(Named::ArrowDown) => Some(ShortcutKey::Down),
+        keyboard::Key::Named(Named::PageUp) => Some(ShortcutKey::PageUp),
+        keyboard::Key::Named(Named::PageDown) => Some(ShortcutKey::PageDown),
+        keyboard::Key::Named(Named::Home) => Some(ShortcutKey::Home),
+        keyboard::Key::Named(Named::End) => Some(ShortcutKey::End),
         keyboard::Key::Named(Named::Space) => Some(ShortcutKey::Space),
         keyboard::Key::Named(Named::Delete) => Some(ShortcutKey::Delete),
         keyboard::Key::Named(Named::Escape) => Some(ShortcutKey::Escape),

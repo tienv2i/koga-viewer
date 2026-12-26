@@ -135,6 +135,10 @@ impl ReadingController {
                     self.width_zoom = 1.0;
                     self.pan_x = 0.0;
                     self.scroll_to_index(snap, canvas_bounds, snap.viewer.current_index.unwrap_or(0));
+                } else if let Some(cur) = snap.viewer.current_index
+                    && self.last_synced_index != Some(cur)
+                {
+                    self.scroll_to_index(snap, canvas_bounds, cur);
                 }
                 snap.reading = self.build_manhwa_view(snap, canvas_bounds, epoch);
             }
@@ -154,6 +158,30 @@ impl ReadingController {
         let max_scroll = (total - bounds.height).max(0.0);
         self.scroll_y = (self.scroll_y + delta_y).clamp(0.0, max_scroll);
         self.center_page_index(snap, bounds)
+    }
+
+    pub fn set_manhwa_scroll_ratio(&mut self, ratio: f32, snap: &UiSnapshot, bounds: Size) -> Option<usize> {
+        let total = self.manhwa_total_height(snap, bounds);
+        let max_scroll = (total - bounds.height).max(0.0);
+        self.scroll_y = (ratio.clamp(0.0, 1.0) * max_scroll).clamp(0.0, max_scroll);
+        self.center_page_index(snap, bounds)
+    }
+
+    pub fn scroll_manhwa_to_top(&mut self, snap: &UiSnapshot, _bounds: Size) -> Option<usize> {
+        self.scroll_y = 0.0;
+        if snap.viewer.playlist.is_empty() {
+            return None;
+        }
+        self.last_synced_index = Some(0);
+        Some(0)
+    }
+
+    pub fn scroll_manhwa_to_bottom(&mut self, snap: &UiSnapshot, bounds: Size) -> Option<usize> {
+        let total = self.manhwa_total_height(snap, bounds);
+        self.scroll_y = (total - bounds.height).max(0.0);
+        let last = snap.viewer.playlist.len().checked_sub(1)?;
+        self.last_synced_index = Some(last);
+        Some(last)
     }
 
     pub fn zoom_manhwa(&mut self, factor: f32, snap: &UiSnapshot, bounds: Size) {
