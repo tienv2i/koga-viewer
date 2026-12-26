@@ -522,7 +522,7 @@ fn cmd_settings_open(s: &mut Session, _: &Value) -> Result<Value> {
             "field_specs": field_specs,
             "tabs": tabs,
             "tab_placement": "left",
-            "preferred_width": 680.0,
+            "preferred_width": 760.0,
             "active_tab": "general",
             "show_live_preview": true,
             "live_preview": true,

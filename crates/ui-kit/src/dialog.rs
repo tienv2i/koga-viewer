@@ -296,7 +296,7 @@ mod tests {
         if let Some(model) = vm {
             assert_eq!(model.title, "Cài đặt");
             assert_eq!(model.tab_placement, DialogTabPlacement::Left);
-            assert_eq!(model.preferred_width, Some(680.0));
+            assert_eq!(model.preferred_width, Some(760.0));
             let tab_summary: Vec<(&str, &str, bool)> =
                 model.tabs.iter().map(|t| (t.id.as_str(), t.label.as_str(), t.active)).collect();
             assert_eq!(

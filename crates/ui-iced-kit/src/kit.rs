@@ -815,7 +815,7 @@ pub fn modal_overlay<'a, Message: 'a>(
     modal_overlay_with_preferred_width(tokens, base, dialog_card, dialog_pos, dialog_size, None, window_size)
 }
 
-fn modal_overlay_with_preferred_width<'a, Message: 'a>(
+pub fn modal_overlay_with_preferred_width<'a, Message: 'a>(
     tokens: ThemeTokens,
     base: Element<'a, Message>,
     dialog_card: Element<'a, Message>,

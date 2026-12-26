@@ -73,9 +73,9 @@ pub fn build_app_menu(ui: &UiState, has_image: bool) -> Vec<ContextMenuEntry> {
         ContextMenuEntry::Separator,
         item("app-trash", tr("viewer.ctx.trash"), "Del", "viewer.trash", has_image),
         ContextMenuEntry::Separator,
+        item("app-settings", tr("viewer.ctx.settings"), "Ctrl+,", "settings.open", true),
         item("app-help", tr("viewer.ctx.help"), "F1", "viewer.help", true),
         item("app-about", tr("viewer.dialog.about.title"), "", "viewer.about.open", true),
-        item("app-settings", tr("viewer.ctx.settings"), "Ctrl+,", "settings.open", true),
     ]
 }
 
@@ -119,12 +119,12 @@ mod tests {
     }
 
     #[test]
-    fn app_menu_places_settings_at_bottom_and_gates_image_actions() {
+    fn app_menu_places_about_at_bottom_and_gates_image_actions() {
         let ui = UiState::default();
         let entries_empty = build_app_menu(&ui, false);
         assert!(matches!(
             entries_empty.last(),
-            Some(ContextMenuEntry::Item { command_id: "settings.open", enabled: true, .. })
+            Some(ContextMenuEntry::Item { command_id: "viewer.about.open", enabled: true, .. })
         ));
         assert!(
             entries_empty

@@ -1592,12 +1592,14 @@ impl GuiApp {
         let content: Element<'_, UiMessage> = if let Some(dialog) =
             components::dialog_host::view(tokens, &self.snapshot, logical_id, content_window_size)
         {
-            kit::modal_overlay(
+            let pref_w = self.snapshot.ui.dialogs.last().and_then(|d| d.preferred_width);
+            kit::modal_overlay_with_preferred_width(
                 tokens,
                 main_layout.into(),
                 dialog,
                 self.snapshot.dialog_pos,
                 self.snapshot.dialog_size,
+                pref_w,
                 content_window_size,
             )
         } else {
@@ -1879,13 +1881,19 @@ impl GuiApp {
                 self.dialog_resizing = false;
                 self.dialog_resize_cursor = None;
                 self.dialog_size = None;
+                let pref_w = guard
+                    .slot::<photon_image_viewer_engine::UiState>()
+                    .ok()
+                    .and_then(|ui| ui.dialogs.last())
+                    .and_then(|d| d.preferred_width);
                 self.dialog_pos = next_dialog_id.map(|_| {
                     let m = DialogMetrics::from_tokens(
                         &ThemeTokens::from_appearance(self.snapshot.ui.theme, self.snapshot.ui.appearance).raw,
                     );
                     let avail = [self.window_size.width.max(200.0), self.window_size.height.max(160.0)];
-                    let [cap_w, cap_h] = m.max_viewport_size(avail);
-                    m.initial_top_left(avail, [m.card_width.min(cap_w), cap_h.min(440.0)])
+                    let [_, cap_h] = m.max_viewport_size(avail);
+                    let card_w = m.effective_card_width(avail, pref_w);
+                    m.initial_top_left(avail, [card_w, cap_h.min(440.0)])
                 });
             }
             let prev_collapsed = std::mem::take(&mut self.snapshot.collapsed_cards);
