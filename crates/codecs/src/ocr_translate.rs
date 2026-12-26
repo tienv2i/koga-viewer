@@ -235,12 +235,11 @@ fn run_tesseract_gray(img: &GrayImage, lang: &str, single_region: bool) -> Resul
     if single_region {
         cmd.args(["--psm", psm]);
     }
-    let out = cmd.output().map_err(|e| EngineError::Failed(format!("tesseract not available: {e}")));
+    let out = cmd.output().map_err(|e| format_tesseract_spawn_error(&e));
     let _ = fs::remove_file(&tmp);
     let out = out?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(EngineError::Failed(err.lines().last().unwrap_or("tesseract OCR failed").trim().to_string()));
+        return Err(format_tesseract_stderr(&out.stderr, lang));
     }
     Ok(String::from_utf8_lossy(&out.stdout)
         .lines()
@@ -258,14 +257,35 @@ fn run_tesseract_full_page(full: &RgbaImage, lang: &str) -> Result<Vec<Translati
         .arg("stdout")
         .args(["-l", lang, "tsv"])
         .output()
-        .map_err(|e| EngineError::Failed(format!("tesseract not available: {e}")));
+        .map_err(|e| format_tesseract_spawn_error(&e));
     let _ = fs::remove_file(&tmp);
     let out = out?;
     if !out.status.success() {
-        let err = String::from_utf8_lossy(&out.stderr);
-        return Err(EngineError::Failed(err.lines().last().unwrap_or("tesseract TSV failed").trim().to_string()));
+        return Err(format_tesseract_stderr(&out.stderr, lang));
     }
     Ok(parse_tesseract_tsv(&String::from_utf8_lossy(&out.stdout)))
+}
+
+fn format_tesseract_spawn_error(err: &std::io::Error) -> EngineError {
+    if err.kind() == std::io::ErrorKind::NotFound {
+        EngineError::Failed(
+            "Tesseract CLI not found. Install `tesseract` + language packs, or switch engine to RapidOCR / Manga-OCR (ONNX)."
+                .to_string(),
+        )
+    } else {
+        EngineError::Failed(format!("failed to run tesseract: {err}"))
+    }
+}
+
+fn format_tesseract_stderr(stderr: &[u8], lang: &str) -> EngineError {
+    let text = String::from_utf8_lossy(stderr);
+    if text.contains("Error opening data file") || text.contains("Failed loading language") {
+        EngineError::Failed(format!(
+            "Tesseract language `{lang}` is missing. Install `tesseract-data-{lang}` or switch to RapidOCR / Manga-OCR."
+        ))
+    } else {
+        EngineError::Failed(text.lines().last().unwrap_or("tesseract OCR failed").trim().to_string())
+    }
 }
 
 struct TsvParagraph {
