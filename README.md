@@ -15,7 +15,7 @@ Uses a layered headless Engine Core (`L0`–`L3`), Shared Media Codecs (`L1`), P
 On Linux x86_64 with glibc, Bash, curl, GNU tar, coreutils, awk and the dav1d runtime, run the following as your normal user.
 
 ```sh
-curl -fsSL https://github.com/tienv2i/photon-image-viewer/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/tienv2i/koga-viewer/releases/latest/download/install.sh | bash
 ```
 
 To upgrade with a saved script (v1.0.3 or newer), run `bash install.sh --update`. It resolves the latest stable GitHub release and reinstalls it without changing your settings. Running the script without arguments installs its pinned release.

@@ -3,8 +3,8 @@
 set -euo pipefail
 
 main() {
-    local tag=v1.4.0
-    local releases=https://github.com/tienv2i/photon-image-viewer/releases
+    local tag=v1.4.1
+    local releases=https://github.com/tienv2i/koga-viewer/releases
     local latest
     if (( $# > 1 )) || [[ $# == 1 && $1 != --update ]]; then
         echo "Usage: bash install.sh [--update]" >&2

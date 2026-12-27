@@ -16,11 +16,11 @@ cat > "$work/curl" <<'MOCK'
 #!/usr/bin/env bash
 set -eu
 file="${@: -1}"
-if [[ "$file" == https://github.com/tienv2i/photon-image-viewer/releases/latest ]]; then
-    echo "https://github.com/tienv2i/photon-image-viewer/releases/tag/$TAG"
+if [[ "$file" == https://github.com/tienv2i/koga-viewer/releases/latest ]]; then
+    echo "https://github.com/tienv2i/koga-viewer/releases/tag/$TAG"
     exit 0
 fi
-[[ "$file" == "https://github.com/tienv2i/photon-image-viewer/releases/download/$TAG/"* ]]
+[[ "$file" == "https://github.com/tienv2i/koga-viewer/releases/download/$TAG/"* ]]
 cp "$ASSETS/${file##*/}" .
 MOCK
 chmod +x "$work/curl"

@@ -9,7 +9,7 @@ priority: optional
 maintainer: "tienv2i <tienv2i@gmail.com>"
 description: |
   Photon Image Viewer — Fast GPU-accelerated image viewer built with Rust, iced, and wgpu.
-homepage: "https://github.com/tienv2i/photon-image-viewer"
+homepage: "https://github.com/tienv2i/koga-viewer"
 license: "MIT OR Apache-2.0"
 
 contents:
