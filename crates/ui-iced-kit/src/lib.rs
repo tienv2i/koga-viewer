@@ -28,7 +28,7 @@ pub use image_stage::{ImageStage, MultiPageStage, PageQuad, TileQuad};
 pub use overlay_tooltip::overlay_safe_tooltip;
 pub use pill::{action_icon_button, floating_pill_bar, vector_icon_widget};
 pub use scrollbar::{OverlayScrollbar, overlay_scrollbar};
-pub use shader_stage::{ShaderImageStage, uses_shader_filter, uses_shader_stage};
+pub use shader_stage::{GeminiShaderParams, ShaderImageStage, uses_shader_filter, uses_shader_stage};
 pub use stepper::{NumberStepper, number_stepper};
 pub use theme::{ThemeTokens, to_iced_color};
 pub use titlebar::{

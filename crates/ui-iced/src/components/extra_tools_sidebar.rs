@@ -652,6 +652,17 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
+    let gpu_preview_row = row![
+        text(snap.ui.tr("viewer.gemini.gpu_preview"))
+            .size(tokens.raw.font_size_sm)
+            .color(tokens.text_muted)
+            .wrapping(text::Wrapping::None),
+        space::horizontal(),
+        toggle_control(tokens, gm.gpu_preview, "", enabled, |on| UiMessage::Gemini(GeminiMsg::SetGpuPreview(on))),
+    ]
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+
     let auto_lbl = snap.ui.tr("viewer.gemini.mode.auto");
     let inpaint_lbl = snap.ui.tr("viewer.gemini.mode.inpaint");
     let mode_opts = vec![auto_lbl.clone(), inpaint_lbl.clone()];
@@ -678,6 +689,7 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
         action_strip,
         divider(tokens),
         enable_row,
+        gpu_preview_row,
         widget_card_collapsible(
             tokens,
             snap.ui.tr("viewer.gemini.mode"),
@@ -705,10 +717,10 @@ fn gemini_dewatermark_body<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enable
             snap.ui.tr("viewer.gemini.strength"),
             format!("{}%", snap.gemini_draft_strength),
             f32::from(snap.gemini_draft_strength),
-            0.0..=100.0,
+            0.0..=200.0,
             1.0,
             enabled,
-            |v| UiMessage::Gemini(GeminiMsg::StrengthChanged(v.round().clamp(0.0, 100.0) as u8)),
+            |v| UiMessage::Gemini(GeminiMsg::StrengthChanged(v.round().clamp(0.0, 200.0) as u8)),
             UiMessage::Gemini(GeminiMsg::StrengthRelease),
         ))
         .push(widget_card_collapsible(
@@ -772,10 +784,10 @@ fn gemini_auto_options_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, en
         snap.ui.tr("viewer.gemini.alpha_scale"),
         format!("{}%", snap.gemini_draft_alpha_scale),
         f32::from(snap.gemini_draft_alpha_scale),
-        50.0..=150.0,
+        25.0..=250.0,
         1.0,
         enabled,
-        |v| UiMessage::Gemini(GeminiMsg::AlphaScaleChanged(v.round().clamp(50.0, 150.0) as u16)),
+        |v| UiMessage::Gemini(GeminiMsg::AlphaScaleChanged(v.round().clamp(25.0, 250.0) as u16)),
         UiMessage::Gemini(GeminiMsg::AlphaScaleRelease),
     );
 
@@ -842,10 +854,10 @@ fn gemini_region_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled:
         snap.ui.tr("viewer.gemini.offset_x"),
         format!("{:+} px", snap.gemini_draft_offset_x),
         snap.gemini_draft_offset_x as f32,
-        -64.0..=64.0,
+        -256.0..=256.0,
         1.0,
         enabled,
-        |v| UiMessage::Gemini(GeminiMsg::OffsetXChanged(v.round().clamp(-64.0, 64.0) as i32)),
+        |v| UiMessage::Gemini(GeminiMsg::OffsetXChanged(v.round().clamp(-256.0, 256.0) as i32)),
         UiMessage::Gemini(GeminiMsg::OffsetXRelease),
     );
     let oy_slider = labeled_slider_row(
@@ -853,10 +865,10 @@ fn gemini_region_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled:
         snap.ui.tr("viewer.gemini.offset_y"),
         format!("{:+} px", snap.gemini_draft_offset_y),
         snap.gemini_draft_offset_y as f32,
-        -64.0..=64.0,
+        -256.0..=256.0,
         1.0,
         enabled,
-        |v| UiMessage::Gemini(GeminiMsg::OffsetYChanged(v.round().clamp(-64.0, 64.0) as i32)),
+        |v| UiMessage::Gemini(GeminiMsg::OffsetYChanged(v.round().clamp(-256.0, 256.0) as i32)),
         UiMessage::Gemini(GeminiMsg::OffsetYRelease),
     );
 
@@ -882,44 +894,72 @@ fn gemini_region_section<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, enabled:
     .align_y(Alignment::Center)
     .width(Length::Fill);
 
-    let mut sec =
-        column![corner_row, ox_slider, oy_slider, auto_region_row, show_box_row].spacing(8).width(Length::Fill);
+    let mut sec = column![auto_region_row, show_box_row].spacing(8).width(Length::Fill);
 
-    if !gm.auto_region {
-        let size_s = labeled_slider_row(
+    if gm.auto_region {
+        sec = sec.push(divider(tokens)).push(corner_row).push(ox_slider).push(oy_slider);
+    } else {
+        let (img_w, img_h) = snap.viewer.image.as_ref().map_or((1024, 1024), |i| (i.width.max(8), i.height.max(8)));
+        let mut live_params = gm.to_params();
+        live_params.offset_x = snap.gemini_draft_offset_x;
+        live_params.offset_y = snap.gemini_draft_offset_y;
+        live_params.size_px = snap.gemini_draft_size;
+        live_params.margin_x = snap.gemini_draft_mx;
+        live_params.margin_y = snap.gemini_draft_my;
+        let roi = snap
+            .gemini_draft_rect
+            .unwrap_or_else(|| photon_image_viewer_engine::compute_gemini_roi(img_w, img_h, &live_params));
+
+        let max_x = img_w.saturating_sub(roi.width).max(1);
+        let max_y = img_h.saturating_sub(roi.height).max(1);
+        let max_w = img_w.clamp(16, 1024);
+        let max_h = img_h.clamp(16, 1024);
+
+        let rx_s = labeled_slider_row(
             tokens,
-            snap.ui.tr("viewer.gemini.size"),
-            format!("{} px", snap.gemini_draft_size),
-            snap.gemini_draft_size as f32,
-            16.0..=256.0,
-            2.0,
+            snap.ui.tr("viewer.gemini.rect_x"),
+            format!("{} px", roi.x),
+            roi.x.min(max_x) as f32,
+            0.0..=max_x as f32,
+            1.0,
             enabled,
-            |v| UiMessage::Gemini(GeminiMsg::SizeChanged(v.round().clamp(16.0, 256.0) as u32)),
-            UiMessage::Gemini(GeminiMsg::SizeRelease),
+            move |v| UiMessage::Gemini(GeminiMsg::RectXChanged(v.round().clamp(0.0, max_x as f32) as u32)),
+            UiMessage::Gemini(GeminiMsg::RectRelease),
         );
-        let mx_s = labeled_slider_row(
+        let ry_s = labeled_slider_row(
             tokens,
-            snap.ui.tr("viewer.gemini.margin_x"),
-            format!("{} px", snap.gemini_draft_mx),
-            snap.gemini_draft_mx as f32,
-            0.0..=200.0,
-            2.0,
+            snap.ui.tr("viewer.gemini.rect_y"),
+            format!("{} px", roi.y),
+            roi.y.min(max_y) as f32,
+            0.0..=max_y as f32,
+            1.0,
             enabled,
-            |v| UiMessage::Gemini(GeminiMsg::MarginXChanged(v.round().clamp(0.0, 200.0) as u32)),
-            UiMessage::Gemini(GeminiMsg::MarginXRelease),
+            move |v| UiMessage::Gemini(GeminiMsg::RectYChanged(v.round().clamp(0.0, max_y as f32) as u32)),
+            UiMessage::Gemini(GeminiMsg::RectRelease),
         );
-        let my_s = labeled_slider_row(
+        let rw_s = labeled_slider_row(
             tokens,
-            snap.ui.tr("viewer.gemini.margin_y"),
-            format!("{} px", snap.gemini_draft_my),
-            snap.gemini_draft_my as f32,
-            0.0..=200.0,
-            2.0,
+            snap.ui.tr("viewer.gemini.rect_w"),
+            format!("{} px", roi.width),
+            roi.width.clamp(8, max_w) as f32,
+            8.0..=max_w as f32,
+            1.0,
             enabled,
-            |v| UiMessage::Gemini(GeminiMsg::MarginYChanged(v.round().clamp(0.0, 200.0) as u32)),
-            UiMessage::Gemini(GeminiMsg::MarginYRelease),
+            move |v| UiMessage::Gemini(GeminiMsg::RectWidthChanged(v.round().clamp(8.0, max_w as f32) as u32)),
+            UiMessage::Gemini(GeminiMsg::RectRelease),
         );
-        sec = sec.push(divider(tokens)).push(size_s).push(mx_s).push(my_s);
+        let rh_s = labeled_slider_row(
+            tokens,
+            snap.ui.tr("viewer.gemini.rect_h"),
+            format!("{} px", roi.height),
+            roi.height.clamp(8, max_h) as f32,
+            8.0..=max_h as f32,
+            1.0,
+            enabled,
+            move |v| UiMessage::Gemini(GeminiMsg::RectHeightChanged(v.round().clamp(8.0, max_h as f32) as u32)),
+            UiMessage::Gemini(GeminiMsg::RectRelease),
+        );
+        sec = sec.push(divider(tokens)).push(rx_s).push(ry_s).push(rw_s).push(rh_s);
     }
 
     sec.into()
@@ -938,10 +978,11 @@ fn gemini_dewatermark_footer<'a>(
     live_params.size_px = snap.gemini_draft_size;
     live_params.margin_x = snap.gemini_draft_mx;
     live_params.margin_y = snap.gemini_draft_my;
-    let roi = snap
-        .gemini_report
-        .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
-        .map_or_else(|| photon_image_viewer_engine::compute_gemini_roi(src_w, src_h, &live_params), |r| r.rect);
+    let roi = snap.gemini_draft_rect.unwrap_or_else(|| {
+        snap.gemini_report
+            .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
+            .map_or_else(|| photon_image_viewer_engine::compute_gemini_roi(src_w, src_h, &live_params), |r| r.rect)
+    });
 
     let summary =
         format!("{}: {}×{} @ ({}, {})", snap.ui.tr("viewer.gemini.roi_info"), roi.width, roi.height, roi.x, roi.y);

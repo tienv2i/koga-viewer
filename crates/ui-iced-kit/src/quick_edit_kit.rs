@@ -707,10 +707,12 @@ pub fn labeled_slider_row<'a, Message: Clone + 'a>(
     column![header, bar].spacing(2).width(Length::Fill).into()
 }
 
-/// Non-interactive GPU overlay highlighting a target ROI rectangle (e.g. Gemini watermark corner box).
+/// Interactive-ready GPU overlay highlighting a target ROI rectangle (e.g. Gemini watermark box),
+/// optionally drawing 8 corner/edge resize handles.
 pub struct RegionBoxOverlay {
     pub rect: Rectangle,
     pub accent: Color,
+    pub show_handles: bool,
 }
 
 impl<Message, Renderer> Widget<Message, Theme, Renderer> for RegionBoxOverlay
@@ -751,6 +753,31 @@ where
                 },
                 tint,
             );
+            if self.show_handles {
+                let hs = 8.0f32;
+                let half = hs * 0.5;
+                let pts = [
+                    (box_rect.x, box_rect.y),
+                    (box_rect.x + box_rect.width * 0.5, box_rect.y),
+                    (box_rect.x + box_rect.width, box_rect.y),
+                    (box_rect.x, box_rect.y + box_rect.height * 0.5),
+                    (box_rect.x + box_rect.width, box_rect.y + box_rect.height * 0.5),
+                    (box_rect.x, box_rect.y + box_rect.height),
+                    (box_rect.x + box_rect.width * 0.5, box_rect.y + box_rect.height),
+                    (box_rect.x + box_rect.width, box_rect.y + box_rect.height),
+                ];
+                for (hx, hy) in pts {
+                    r.fill_quad(
+                        Quad {
+                            bounds: Rectangle::new(Point::new(hx - half, hy - half), Size::new(hs, hs)),
+                            border: Border { color: self.accent, width: 1.0, radius: 1.0.into() },
+                            snap: true,
+                            ..Quad::default()
+                        },
+                        Color::WHITE,
+                    );
+                }
+            }
         });
     }
 

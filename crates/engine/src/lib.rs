@@ -35,12 +35,13 @@ pub use photon_image_viewer_engine_viewer::{
     adjust_color_rgba, apply_quick_edit_and_encode, apply_quick_edit_rgba, choose_lod, clamp_crop_rect,
     compute_edge_nav_overlap, compute_fit_pad_rect, compute_gemini_roi, compute_output_dimensions, compute_spreads,
     compute_startup_window_size, delete_lama_model, delete_onnx_model, denoise_and_encode_rgba, denoise_rgba,
-    detect_mime_type, download_lama_model, download_onnx_model, enable_async_decode_with as enable_async_decode,
-    estimate_noise_level, extract_padded_tile_rgba8, is_lama_model_downloaded, is_onnx_model_downloaded,
-    lama_model_path, mime_from_extension, model_spec, onnx_model_path, onnx_models_dir, onnx_models_display_dir,
-    remove_background_and_encode, remove_background_rgba, remove_gemini_watermark_and_encode,
-    remove_gemini_watermark_for_preview, remove_gemini_watermark_rgba, remove_gemini_watermark_with_report,
-    remove_watermarks_and_encode, remove_watermarks_rgba, resolve_startup_path, rotated_dimensions, step_spread_index,
+    detect_gemini_watermark_report, detect_mime_type, download_lama_model, download_onnx_model,
+    enable_async_decode_with as enable_async_decode, estimate_noise_level, extract_padded_tile_rgba8,
+    is_lama_model_downloaded, is_onnx_model_downloaded, lama_model_path, mime_from_extension, model_spec,
+    onnx_model_path, onnx_models_dir, onnx_models_display_dir, remove_background_and_encode, remove_background_rgba,
+    remove_gemini_watermark_and_encode, remove_gemini_watermark_for_preview, remove_gemini_watermark_rgba,
+    remove_gemini_watermark_with_report, remove_watermarks_and_encode, remove_watermarks_rgba, resolve_startup_path,
+    rotated_dimensions, step_spread_index,
 };
 
 use photon_image_viewer_engine_core::registry::{always_enabled, parse_params};

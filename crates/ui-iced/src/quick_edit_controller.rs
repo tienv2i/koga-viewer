@@ -4,13 +4,15 @@
 use iced::Point;
 use iced::widget::image::Handle;
 use photon_image_viewer_engine::{
-    CommandInvocation, EditAnchor9, EditCropRect, ExtraToolKind, GeminiDetectionReport, GeminiWatermarkParams,
-    GeminiWatermarkState, QuickEditPipeline, QuickEditState, QuickEditTab, ViewerState, apply_quick_edit_rgba,
-    remove_gemini_watermark_for_preview, remove_gemini_watermark_with_report,
+    CommandInvocation, EditAnchor9, EditCropRect, ExtraToolKind, GeminiCornerKind, GeminiDetectionReport,
+    GeminiModeKind, GeminiSizeKind, GeminiWatermarkParams, GeminiWatermarkState, QuickEditPipeline, QuickEditState,
+    QuickEditTab, ViewerState, apply_quick_edit_rgba, clamp_crop_rect, compute_gemini_roi,
+    detect_gemini_watermark_report, remove_gemini_watermark_for_preview, remove_gemini_watermark_with_report,
 };
+use photon_image_viewer_ui_iced_kit::GeminiShaderParams;
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{ColorPickerEvent, SizeFormEvent};
 use photon_image_viewer_ui_kit::{
-    CropDragHandle, SizeFormState, apply_crop_drag, format_hex_rgb, hit_test_crop_handle, parse_hex_rgba,
+    CropDragHandle, SizeFormState, SizeLocks, apply_crop_drag, format_hex_rgb, hit_test_crop_handle, parse_hex_rgba,
 };
 use serde_json::json;
 
@@ -46,6 +48,12 @@ pub struct QuickEditController {
     active_crop_handle: Option<CropDragHandle>,
     crop_drag_start: Point,
     crop_drag_initial: [u32; 4],
+    // Interactive canvas Gemini ROI drag/resize state
+    pub gemini_hover_handle: Option<CropDragHandle>,
+    active_gemini_handle: Option<CropDragHandle>,
+    gemini_drag_start: Point,
+    gemini_drag_initial: [u32; 4],
+    pub gemini_draft_rect: Option<EditCropRect>,
     // Gemini draft sliders for smooth 60fps interaction before commit on release
     pub gemini_draft_logo_value: u8,
     pub gemini_draft_alpha_scale: u16,
@@ -61,6 +69,7 @@ pub struct QuickEditController {
     preview_key: Option<PreviewCacheKey>,
     preview_handle: Option<(u32, u32, Handle)>,
     gemini_key: Option<GeminiCacheKey>,
+    gemini_detect_key: Option<(u64, GeminiCornerKind, GeminiSizeKind)>,
     gemini_preview_handle: Option<Handle>,
     gemini_report: Option<GeminiDetectionReport>,
 }
@@ -81,6 +90,11 @@ impl Default for QuickEditController {
             active_crop_handle: None,
             crop_drag_start: Point::ORIGIN,
             crop_drag_initial: [0, 0, 1, 1],
+            gemini_hover_handle: None,
+            active_gemini_handle: None,
+            gemini_drag_start: Point::ORIGIN,
+            gemini_drag_initial: [0, 0, 48, 48],
+            gemini_draft_rect: None,
             gemini_draft_logo_value: 255,
             gemini_draft_alpha_scale: 100,
             gemini_draft_offset_x: 0,
@@ -95,6 +109,7 @@ impl Default for QuickEditController {
             preview_key: None,
             preview_handle: None,
             gemini_key: None,
+            gemini_detect_key: None,
             gemini_preview_handle: None,
             gemini_report: None,
         }
@@ -113,6 +128,10 @@ impl QuickEditController {
         self.active_crop_handle.is_some()
     }
 
+    pub fn is_gemini_dragging(&self) -> bool {
+        self.active_gemini_handle.is_some()
+    }
+
     /// Synchronizes local form models and cached overview previews with the latest [`UiSnapshot`].
     pub fn sync_into_snapshot(&mut self, snap: &mut UiSnapshot) {
         if let Some(img) = &snap.viewer.image {
@@ -124,6 +143,9 @@ impl QuickEditController {
                 self.compare_original = false;
                 self.active_crop_handle = None;
                 self.crop_hover_handle = None;
+                self.active_gemini_handle = None;
+                self.gemini_hover_handle = None;
+                self.gemini_draft_rect = None;
                 self.crop_form = SizeFormState::new(img.width, img.height, false);
                 self.resize_form = SizeFormState::new(img.width, img.height, true);
             }
@@ -156,6 +178,7 @@ impl QuickEditController {
                 self.gemini_draft_size = snap.gemini.size_px;
                 self.gemini_draft_mx = snap.gemini.margin_x;
                 self.gemini_draft_my = snap.gemini.margin_y;
+                self.gemini_draft_rect = snap.gemini.custom_rect;
             }
             self.refresh_preview_cache(&snap.viewer, &snap.quick_edit);
             self.refresh_gemini_preview_cache(&snap.viewer, &snap.gemini);
@@ -164,10 +187,14 @@ impl QuickEditController {
             self.preview_key = None;
             self.preview_handle = None;
             self.gemini_key = None;
+            self.gemini_detect_key = None;
             self.gemini_preview_handle = None;
             self.gemini_report = None;
             self.active_crop_handle = None;
             self.crop_hover_handle = None;
+            self.active_gemini_handle = None;
+            self.gemini_hover_handle = None;
+            self.gemini_draft_rect = None;
         }
 
         match snap.viewer.extra_tool {
@@ -187,7 +214,11 @@ impl QuickEditController {
         snap.pad_texts = self.pad_texts.clone();
         snap.pad_hex_text = self.pad_hex_text.clone();
         snap.pad_draft_color = self.pad_draft_color;
-        snap.crop_hover_handle = self.active_crop_handle.or(self.crop_hover_handle);
+        snap.crop_hover_handle = self
+            .active_crop_handle
+            .or(self.active_gemini_handle)
+            .or(self.crop_hover_handle)
+            .or(self.gemini_hover_handle);
         snap.gemini_draft_logo_value = self.gemini_draft_logo_value;
         snap.gemini_draft_alpha_scale = self.gemini_draft_alpha_scale;
         snap.gemini_draft_offset_x = self.gemini_draft_offset_x;
@@ -196,9 +227,54 @@ impl QuickEditController {
         snap.gemini_draft_size = self.gemini_draft_size;
         snap.gemini_draft_mx = self.gemini_draft_mx;
         snap.gemini_draft_my = self.gemini_draft_my;
+        snap.gemini_draft_rect = self.gemini_draft_rect;
         snap.gemini_report = self.gemini_report;
         snap.edit_preview_handle = if self.compare_original { None } else { self.preview_handle.clone() };
         snap.gemini_preview_handle = if self.compare_original { None } else { self.gemini_preview_handle.clone() };
+        snap.gemini_shader_params = self.compute_gemini_shader_params(snap);
+    }
+
+    fn compute_gemini_shader_params(&self, snap: &UiSnapshot) -> Option<GeminiShaderParams> {
+        if !snap.viewer.extra_tools_open
+            || snap.viewer.extra_tool != ExtraToolKind::GeminiLogoRemover
+            || !snap.gemini.enabled
+            || snap.gemini.preview_baked
+            || self.compare_original
+            || !snap.gemini.gpu_preview
+            || snap.gemini.mode != GeminiModeKind::Auto
+        {
+            return None;
+        }
+        let img = snap.viewer.image.as_ref()?;
+        let should_apply = !snap.gemini.auto_region
+            || self.active_gemini_handle.is_some()
+            || snap.gemini.force
+            || !snap.gemini.auto_detect
+            || self.gemini_report.is_some_and(|r| r.detected || r.applied);
+        if !should_apply || self.gemini_draft_strength == 0 {
+            return None;
+        }
+        let roi = self.current_gemini_roi(snap, img.width, img.height);
+        let fw = img.width.max(1) as f32;
+        let fh = img.height.max(1) as f32;
+        let base_alpha_scale = self.gemini_report.map_or_else(
+            || snap.gemini.size_preset.to_codec().resolve(img.width, img.height).default_alpha_scale(),
+            |r| r.estimated_alpha_scale.clamp(0.2, 2.0),
+        );
+        let base_alpha = 0.505 * base_alpha_scale;
+        let user_scale = f32::from(self.gemini_draft_alpha_scale.clamp(25, 250)) / 100.0;
+        let s = self.gemini_draft_strength.min(200);
+        let blend = (f32::from(s) / 100.0).min(1.0);
+        let boost = if s > 100 { f32::from(s) / 100.0 } else { 1.0 };
+        let eff_alpha = (base_alpha * user_scale * boost).clamp(0.0, 0.94);
+        Some(GeminiShaderParams {
+            uv_rect: [roi.x as f32 / fw, roi.y as f32 / fh, roi.width as f32 / fw, roi.height as f32 / fh],
+            px_size: [roi.width.max(1) as f32, roi.height.max(1) as f32],
+            eff_alpha,
+            logo_val: f32::from(self.gemini_draft_logo_value.clamp(128, 255)) / 255.0,
+            blend,
+            passes: snap.gemini.passes.clamp(1, 3),
+        })
     }
 
     /// Computes `[crop_x, crop_y, crop_w, crop_h]` in canvas coordinates and active `zoom` for Crop mode.
@@ -229,12 +305,122 @@ impl QuickEditController {
     }
 
     pub fn on_canvas_hover(&mut self, pos: Point, snap: &UiSnapshot, canvas_size: [f32; 2]) {
-        if self.active_crop_handle.is_some() {
-            return;
+        if self.active_crop_handle.is_none() {
+            self.crop_hover_handle = self
+                .crop_screen_rect(snap, canvas_size)
+                .and_then(|(rect, _, _, _)| hit_test_crop_handle([pos.x, pos.y], rect, 10.0));
         }
-        self.crop_hover_handle = self
-            .crop_screen_rect(snap, canvas_size)
-            .and_then(|(rect, _, _, _)| hit_test_crop_handle([pos.x, pos.y], rect, 10.0));
+        if self.active_gemini_handle.is_none() {
+            self.gemini_hover_handle = self
+                .gemini_screen_rect(snap, canvas_size)
+                .and_then(|(_, rect, _, _, _)| hit_test_crop_handle([pos.x, pos.y], rect, 10.0));
+        }
+    }
+
+    fn current_gemini_roi(&self, snap: &UiSnapshot, img_w: u32, img_h: u32) -> EditCropRect {
+        if let Some(r) = self.gemini_draft_rect {
+            return r;
+        }
+        if snap.gemini.enabled
+            && !snap.gemini.preview_baked
+            && let Some(rep) = self.gemini_report
+            && (rep.applied || rep.detected)
+        {
+            if snap.gemini.auto_region && (self.gemini_draft_offset_x != 0 || self.gemini_draft_offset_y != 0) {
+                let max_x = img_w.saturating_sub(rep.rect.width) as i32;
+                let max_y = img_h.saturating_sub(rep.rect.height) as i32;
+                return clamp_crop_rect(
+                    EditCropRect {
+                        x: (rep.rect.x as i32 + self.gemini_draft_offset_x).clamp(0, max_x) as u32,
+                        y: (rep.rect.y as i32 + self.gemini_draft_offset_y).clamp(0, max_y) as u32,
+                        width: rep.rect.width,
+                        height: rep.rect.height,
+                    },
+                    img_w,
+                    img_h,
+                );
+            }
+            return rep.rect;
+        }
+        let mut live_params = snap.gemini.to_params();
+        live_params.offset_x = self.gemini_draft_offset_x;
+        live_params.offset_y = self.gemini_draft_offset_y;
+        live_params.size_px = self.gemini_draft_size;
+        live_params.margin_x = self.gemini_draft_mx;
+        live_params.margin_y = self.gemini_draft_my;
+        compute_gemini_roi(img_w, img_h, &live_params)
+    }
+
+    fn gemini_screen_rect(
+        &self,
+        snap: &UiSnapshot,
+        canvas_size: [f32; 2],
+    ) -> Option<(EditCropRect, [f32; 4], f32, u32, u32)> {
+        if !snap.viewer.extra_tools_open
+            || snap.viewer.extra_tool != ExtraToolKind::GeminiLogoRemover
+            || !snap.gemini.show_region
+            || self.compare_original
+        {
+            return None;
+        }
+        let img = snap.viewer.image.as_ref()?;
+        let zoom = snap.viewer.effective_zoom(canvas_size[0], canvas_size[1]);
+        let draw_w = img.width as f32 * zoom;
+        let draw_h = img.height as f32 * zoom;
+        let img_x = (canvas_size[0] - draw_w) * 0.5 + snap.viewer.pan[0];
+        let img_y = (canvas_size[1] - draw_h) * 0.5 + snap.viewer.pan[1];
+        let roi = self.current_gemini_roi(snap, img.width, img.height);
+        let rect = [
+            img_x + roi.x as f32 * zoom,
+            img_y + roi.y as f32 * zoom,
+            (roi.width as f32 * zoom).max(4.0),
+            (roi.height as f32 * zoom).max(4.0),
+        ];
+        Some((roi, rect, zoom, img.width, img.height))
+    }
+
+    pub fn try_begin_gemini_drag(&mut self, pos: Point, snap: &UiSnapshot, canvas_size: [f32; 2]) -> bool {
+        let Some((roi, rect, _, _, _)) = self.gemini_screen_rect(snap, canvas_size) else {
+            return false;
+        };
+        let Some(handle) = hit_test_crop_handle([pos.x, pos.y], rect, 10.0) else {
+            return false;
+        };
+        self.active_gemini_handle = Some(handle);
+        self.gemini_hover_handle = Some(handle);
+        self.gemini_drag_start = pos;
+        self.gemini_drag_initial = [roi.x, roi.y, roi.width, roi.height];
+        self.gemini_draft_rect = Some(roi);
+        true
+    }
+
+    pub fn update_gemini_drag(&mut self, pos: Point, snap: &UiSnapshot, canvas_size: [f32; 2]) -> bool {
+        let Some(handle) = self.active_gemini_handle else {
+            return false;
+        };
+        let Some((_, _, zoom, iw, ih)) = self.gemini_screen_rect(snap, canvas_size) else {
+            return false;
+        };
+        let dx_img = (pos.x - self.gemini_drag_start.x) / zoom.max(0.01);
+        let dy_img = (pos.y - self.gemini_drag_start.y) / zoom.max(0.01);
+        let [nx, ny, nw, nh] =
+            apply_crop_drag(self.gemini_drag_initial, handle, [dx_img, dy_img], [iw, ih], SizeLocks::none(), 1.0);
+        self.gemini_draft_rect = Some(EditCropRect { x: nx, y: ny, width: nw, height: nh });
+        true
+    }
+
+    pub fn finish_gemini_drag(&mut self) -> Option<CommandInvocation> {
+        let _handle = self.active_gemini_handle.take()?;
+        let r = self.gemini_draft_rect?;
+        Some(CommandInvocation::new(
+            "viewer.gemini.setParams",
+            json!({
+                "auto_region": false,
+                "custom_rect": { "x": r.x, "y": r.y, "width": r.width, "height": r.height },
+                "offset_x": 0,
+                "offset_y": 0,
+            }),
+        ))
     }
 
     pub fn try_begin_crop_drag(&mut self, pos: Point, snap: &UiSnapshot, canvas_size: [f32; 2]) -> bool {
@@ -371,6 +557,7 @@ impl QuickEditController {
     fn refresh_gemini_preview_cache(&mut self, viewer: &ViewerState, gm: &GeminiWatermarkState) {
         let Some(img) = &viewer.image else {
             self.gemini_key = None;
+            self.gemini_detect_key = None;
             self.gemini_preview_handle = None;
             self.gemini_report = None;
             return;
@@ -381,21 +568,42 @@ impl QuickEditController {
             || gm.preview_baked
         {
             self.gemini_key = None;
+            self.gemini_detect_key = None;
             self.gemini_preview_handle = None;
             self.gemini_report = None;
             return;
         }
-        let mut live_params = gm.to_params();
-        live_params.logo_value = self.gemini_draft_logo_value;
-        live_params.alpha_scale_pct = self.gemini_draft_alpha_scale;
-        live_params.offset_x = self.gemini_draft_offset_x;
-        live_params.offset_y = self.gemini_draft_offset_y;
-        live_params.strength = self.gemini_draft_strength;
-        live_params.size_px = self.gemini_draft_size;
-        live_params.margin_x = self.gemini_draft_mx;
-        live_params.margin_y = self.gemini_draft_my;
+        if self.active_gemini_handle.is_some() {
+            return;
+        }
+        // In GPU preview + Auto Sparkle mode, the WGSL shader renders live at 60fps directly on full-res tiles.
+        // We only run a fast corner-only detection once per (image, corner, preset) and never clone the full image.
+        if gm.gpu_preview && gm.mode == GeminiModeKind::Auto {
+            self.gemini_preview_handle = None;
+            self.gemini_key = None;
+            if !gm.auto_region {
+                return;
+            }
+            let dkey = (img.generation, gm.corner, gm.size_preset);
+            if self.gemini_detect_key == Some(dkey) {
+                return;
+            }
+            let (fw, fh, rgba) = if let Some(lvl0) = img.pyramid.as_ref().and_then(|pyr| pyr.first()) {
+                (lvl0.width, lvl0.height, lvl0.rgba8.as_ref().as_slice())
+            } else {
+                (img.overview_width.max(1), img.overview_height.max(1), img.rgba8.as_ref().as_slice())
+            };
+            if let Ok(report) = detect_gemini_watermark_report(fw, fh, rgba, &gm.to_params()) {
+                self.gemini_report = Some(report);
+                self.gemini_detect_key = Some(dkey);
+            }
+            return;
+        }
 
-        let key = GeminiCacheKey { generation: img.generation, params: live_params };
+        // In CPU preview / Inpaint mode, recompute only on committed state changes (not intermediate slider ticks)
+        // so dragging sliders and resizing the box remain smooth at 60fps.
+        let committed_params = gm.to_params();
+        let key = GeminiCacheKey { generation: img.generation, params: committed_params };
         if self.gemini_key.as_ref() == Some(&key) {
             return;
         }
@@ -406,10 +614,10 @@ impl QuickEditController {
             remove_gemini_watermark_for_preview(
                 (lvl0.width, lvl0.height, lvl0.rgba8.as_ref()),
                 (ov_w, ov_h, img.rgba8.as_ref().clone()),
-                &live_params,
+                &committed_params,
             )
         } else {
-            remove_gemini_watermark_with_report(ov_w, ov_h, img.rgba8.as_ref().clone(), &live_params)
+            remove_gemini_watermark_with_report(ov_w, ov_h, img.rgba8.as_ref().clone(), &committed_params)
         };
 
         if let Ok((cleaned, report)) = res {
@@ -647,10 +855,31 @@ impl QuickEditController {
                 "gemini.passes".to_string(),
                 CommandInvocation::new("viewer.gemini.setParams", json!({ "passes": passes })),
             ),
-            GeminiMsg::SetAutoRegion(auto_region) => QuickEditAction::Dispatch(
-                "gemini.auto_region".to_string(),
-                CommandInvocation::new("viewer.gemini.setParams", json!({ "auto_region": auto_region })),
-            ),
+            GeminiMsg::SetAutoRegion(auto_region) => {
+                if auto_region {
+                    self.gemini_draft_rect = None;
+                    QuickEditAction::Dispatch(
+                        "gemini.auto_region".to_string(),
+                        CommandInvocation::new("viewer.gemini.setParams", json!({ "auto_region": true })),
+                    )
+                } else {
+                    let roi = self.current_gemini_roi(snap, img.width, img.height);
+                    self.gemini_draft_rect = Some(roi);
+                    QuickEditAction::Dispatch(
+                        "gemini.auto_region".to_string(),
+                        CommandInvocation::new(
+                            "viewer.gemini.setParams",
+                            json!({
+                                "auto_region": false,
+                                "show_region": true,
+                                "custom_rect": { "x": roi.x, "y": roi.y, "width": roi.width, "height": roi.height },
+                                "offset_x": 0,
+                                "offset_y": 0,
+                            }),
+                        ),
+                    )
+                }
+            }
             GeminiMsg::SetCorner(corner) => QuickEditAction::Dispatch(
                 "gemini.corner".to_string(),
                 CommandInvocation::new("viewer.gemini.setParams", json!({ "corner": corner.as_str() })),
@@ -658,6 +887,10 @@ impl QuickEditController {
             GeminiMsg::SetShowRegion(show) => QuickEditAction::Dispatch(
                 "gemini.show_region".to_string(),
                 CommandInvocation::new("viewer.gemini.setParams", json!({ "show_region": show })),
+            ),
+            GeminiMsg::SetGpuPreview(gpu_preview) => QuickEditAction::Dispatch(
+                "gemini.gpu_preview".to_string(),
+                CommandInvocation::new("viewer.gemini.setParams", json!({ "gpu_preview": gpu_preview })),
             ),
             GeminiMsg::StrengthChanged(v) => {
                 self.gemini_draft_strength = v;
@@ -691,6 +924,47 @@ impl QuickEditController {
                 "gemini.my".to_string(),
                 CommandInvocation::new("viewer.gemini.setParams", json!({ "margin_y": self.gemini_draft_my })),
             ),
+            GeminiMsg::RectXChanged(x) => {
+                let mut r = self.current_gemini_roi(snap, img.width, img.height);
+                r.x = x.min(img.width.saturating_sub(r.width));
+                self.gemini_draft_rect = Some(r);
+                QuickEditAction::None
+            }
+            GeminiMsg::RectYChanged(y) => {
+                let mut r = self.current_gemini_roi(snap, img.width, img.height);
+                r.y = y.min(img.height.saturating_sub(r.height));
+                self.gemini_draft_rect = Some(r);
+                QuickEditAction::None
+            }
+            GeminiMsg::RectWidthChanged(w) => {
+                let mut r = self.current_gemini_roi(snap, img.width, img.height);
+                r.width = w.clamp(8, img.width.max(8));
+                r.x = r.x.min(img.width.saturating_sub(r.width));
+                self.gemini_draft_rect = Some(r);
+                QuickEditAction::None
+            }
+            GeminiMsg::RectHeightChanged(h) => {
+                let mut r = self.current_gemini_roi(snap, img.width, img.height);
+                r.height = h.clamp(8, img.height.max(8));
+                r.y = r.y.min(img.height.saturating_sub(r.height));
+                self.gemini_draft_rect = Some(r);
+                QuickEditAction::None
+            }
+            GeminiMsg::RectRelease => {
+                let r = self.current_gemini_roi(snap, img.width, img.height);
+                QuickEditAction::Dispatch(
+                    "gemini.rect".to_string(),
+                    CommandInvocation::new(
+                        "viewer.gemini.setParams",
+                        json!({
+                            "auto_region": false,
+                            "custom_rect": { "x": r.x, "y": r.y, "width": r.width, "height": r.height },
+                            "offset_x": 0,
+                            "offset_y": 0,
+                        }),
+                    ),
+                )
+            }
             GeminiMsg::SaveCopy => suggested_save_dialog(&img.path, "clean", true),
             GeminiMsg::SaveOverwrite => QuickEditAction::Dispatch(
                 "gemini.save".to_string(),

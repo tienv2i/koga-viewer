@@ -3,11 +3,12 @@
 use image::imageops::{FilterType, crop_imm, flip_horizontal, flip_vertical, overlay, resize};
 use image::{Rgba, RgbaImage};
 use photon_image_viewer_engine_core::{EngineError, Result};
+use serde::{Deserialize, Serialize};
 
 use crate::encode::{encode_rgba_image, rotate_rgba_quadrant};
 
 /// Axis-aligned crop rectangle in pixels (applied after rotate/flip).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EditCropRect {
     pub x: u32,
     pub y: u32,

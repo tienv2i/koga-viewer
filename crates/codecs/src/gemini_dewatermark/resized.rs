@@ -14,14 +14,16 @@ fn sample_q1_profile(u: f32) -> f32 {
     GEMINI_Q1_PROFILE[i0] * (1.0 - frac) + GEMINI_Q1_PROFILE[i0 + 1] * frac
 }
 
-/// Signed distance in pixels to the 4-point Gemini sparkle boundary (`> 0` inside, `< 0` outside).
-pub(super) fn star_signed_distance(x: f32, y: f32, half: f32) -> f32 {
-    let ny = (y / half - 1.0).abs();
-    let nx = (x / half - 1.0).abs();
+/// Signed distance in pixels to an axis-aligned 4-point Gemini sparkle boundary (`> 0` inside, `< 0` outside).
+pub(super) fn star_signed_distance_rect(x: f32, y: f32, half_w: f32, half_h: f32) -> f32 {
+    let hw = half_w.max(1.0);
+    let hh = half_h.max(1.0);
+    let ny = (y / hh - 1.0).abs();
+    let nx = (x / hw - 1.0).abs();
     let x_lim = sample_q1_profile(ny);
     let y_lim = sample_q1_profile(nx);
-    let dy = (y_lim - ny) * half;
-    let dx = (x_lim - nx) * half;
+    let dy = (y_lim - ny) * hh;
+    let dx = (x_lim - nx) * hw;
     if dx > 0.0 && dy > 0.0 {
         (dx * dy) / (dx * dx + dy * dy + 1e-6).sqrt()
     } else {
@@ -29,18 +31,24 @@ pub(super) fn star_signed_distance(x: f32, y: f32, half: f32) -> f32 {
     }
 }
 
-/// Builds the exact 4-point Gemini sparkle alpha template (`0.0..=0.505`) for any `size × size`.
-pub(super) fn build_gemini_star_alpha(size: usize) -> Vec<f32> {
-    let mut out = vec![0.0f32; size * size];
-    let half = (size as f32 * 0.5).max(1.0);
-    for y in 0..size {
-        for x in 0..size {
-            let signed_px = star_signed_distance(x as f32 + 0.5, y as f32 + 0.5, half);
+/// Builds the exact 4-point Gemini sparkle alpha template (`0.0..=0.505`) for any `w × h`.
+pub(super) fn build_gemini_star_alpha_rect(w: usize, h: usize) -> Vec<f32> {
+    let mut out = vec![0.0f32; w * h];
+    let half_w = (w as f32 * 0.5).max(1.0);
+    let half_h = (h as f32 * 0.5).max(1.0);
+    for y in 0..h {
+        for x in 0..w {
+            let signed_px = star_signed_distance_rect(x as f32 + 0.5, y as f32 + 0.5, half_w, half_h);
             let cov = (signed_px + 0.5).clamp(0.0, 1.0);
-            out[y * size + x] = cov * 0.505;
+            out[y * w + x] = cov * 0.505;
         }
     }
     out
+}
+
+/// Builds the exact 4-point Gemini sparkle alpha template (`0.0..=0.505`) for any `size × size`.
+pub(super) fn build_gemini_star_alpha(size: usize) -> Vec<f32> {
+    build_gemini_star_alpha_rect(size, size)
 }
 
 pub(super) fn sobel_xy(gray: &[f32], w: usize, h: usize) -> (Vec<f32>, Vec<f32>) {
@@ -161,10 +169,78 @@ fn grad_ncc_at(img_gx: &[f32], img_gy: &[f32], cw: usize, tmpl: &StarGradTemplat
     if nx <= 0.18 || ny <= 0.18 { 0.0 } else { (nx * ny).sqrt() }
 }
 
-/// Multi-scale Sobel gradient NCC detector locating Gemini's 4-point sparkle in `corner`.
-pub(super) fn detect_gemini_roi(width: u32, height: u32, rgba: &[u8], corner: GeminiCorner) -> Option<EditCropRect> {
-    let cw = (width.min(240)) as usize;
-    let ch = (height.min(240)) as usize;
+fn downsample_2x(gray: &[f32], w: usize, h: usize) -> (Vec<f32>, usize, usize) {
+    let dw = (w / 2).max(1);
+    let dh = (h / 2).max(1);
+    let mut out = vec![0.0f32; dw * dh];
+    for y in 0..dh {
+        let sy = y * 2;
+        for x in 0..dw {
+            let sx = x * 2;
+            out[y * dw + x] = 0.25
+                * (gray[sy * w + sx] + gray[sy * w + sx + 1] + gray[(sy + 1) * w + sx] + gray[(sy + 1) * w + sx + 1]);
+        }
+    }
+    (out, dw, dh)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn coarse_sweep(
+    igx: &[f32],
+    igy: &[f32],
+    cw: usize,
+    ch: usize,
+    corner: GeminiCorner,
+    min_sz: usize,
+    max_sz: usize,
+    max_margin: usize,
+    max_asym: usize,
+    sz_step: usize,
+) -> (f32, usize, usize, usize) {
+    let mut best = (0.0f32, 0usize, 0usize, 0usize);
+    let mut sz = min_sz;
+    while sz <= max_sz {
+        let tmpl = StarGradTemplate::new(sz);
+        let max_x = cw.saturating_sub(sz + 2);
+        let max_y = ch.saturating_sub(sz + 2);
+        let step = if sz >= 48 { 3 } else { 2 };
+        let mut y = 2usize;
+        while y <= max_y {
+            let mut x = 2usize;
+            while x <= max_x {
+                let mx = match corner {
+                    GeminiCorner::BottomRight | GeminiCorner::TopRight => cw.saturating_sub(x + sz),
+                    GeminiCorner::BottomLeft | GeminiCorner::TopLeft => x,
+                };
+                let my = match corner {
+                    GeminiCorner::BottomRight | GeminiCorner::BottomLeft => ch.saturating_sub(y + sz),
+                    GeminiCorner::TopRight | GeminiCorner::TopLeft => y,
+                };
+                if mx <= max_margin && my <= max_margin && mx.abs_diff(my) <= max_asym {
+                    let s = grad_ncc_at(igx, igy, cw, &tmpl, x, y);
+                    if s > best.0 {
+                        best = (s, sz, x, y);
+                    }
+                }
+                x += step;
+            }
+            y += step;
+        }
+        sz += sz_step;
+    }
+    best
+}
+
+/// Multi-scale Sobel gradient NCC detector with an explicit corner window limit (used by pre-cropped corners).
+pub(super) fn detect_gemini_roi_with_limit(
+    width: u32,
+    height: u32,
+    rgba: &[u8],
+    corner: GeminiCorner,
+    corner_limit: u32,
+) -> Option<EditCropRect> {
+    let cw = (width.min(corner_limit)) as usize;
+    let ch = (height.min(corner_limit)) as usize;
     if cw < 24 || ch < 24 {
         return None;
     }
@@ -199,57 +275,40 @@ pub(super) fn detect_gemini_roi(width: u32, height: u32, rgba: &[u8], corner: Ge
         *v = v.clamp(-36.0, 36.0);
     }
 
-    // Stage 1: Coarse multi-scale sweep covering both standard (48, 96) and resized images.
-    let max_sz = cw.min(ch).saturating_sub(8).min(104);
-    let min_sz = ((width.min(height) as usize) / 40).clamp(20, 32).min(max_sz);
-    let mut best = (0.0f32, 0usize, 0usize, 0usize); // (score, sz, x, y)
-
-    let mut sz = min_sz;
-    while sz <= max_sz {
-        let tmpl = StarGradTemplate::new(sz);
-        let max_x = cw.saturating_sub(sz + 2);
-        let max_y = ch.saturating_sub(sz + 2);
-        let step = if sz >= 48 { 3 } else { 2 };
-        let mut y = 2usize;
-        while y <= max_y {
-            let mut x = 2usize;
-            while x <= max_x {
-                // Gemini places the sparkle symmetrically from the corner (margin_x ≈ margin_y).
-                let mx = match corner {
-                    GeminiCorner::BottomRight | GeminiCorner::TopRight => cw.saturating_sub(x + sz),
-                    GeminiCorner::BottomLeft | GeminiCorner::TopLeft => x,
-                };
-                let my = match corner {
-                    GeminiCorner::BottomRight | GeminiCorner::BottomLeft => ch.saturating_sub(y + sz),
-                    GeminiCorner::TopRight | GeminiCorner::TopLeft => y,
-                };
-                if mx <= 112 && my <= 112 && mx.abs_diff(my) <= 24 {
-                    let s = grad_ncc_at(&igx, &igy, cw, &tmpl, x, y);
-                    if s > best.0 {
-                        best = (s, sz, x, y);
-                    }
-                }
-                x += step;
-            }
-            y += step;
+    // Stage 1: Coarse multi-scale sweep covering standard, resized, and upscaled images.
+    let (best, refine_radius) = if cw > 260 || ch > 260 {
+        let (ds_gray, dw, dh) = downsample_2x(&gray, cw, ch);
+        let (mut dgx, mut dgy) = sobel_xy(&ds_gray, dw, dh);
+        for v in &mut dgx {
+            *v = v.clamp(-36.0, 36.0);
         }
-        sz += 4;
-    }
+        for v in &mut dgy {
+            *v = v.clamp(-36.0, 36.0);
+        }
+        let max_sz = dw.min(dh).saturating_sub(6).min(96);
+        let min_sz = 22usize.min(max_sz);
+        let ds_best = coarse_sweep(&dgx, &dgy, dw, dh, corner, min_sz, max_sz, 148, 24, 2);
+        ((ds_best.0, ds_best.1 * 2, ds_best.2 * 2, ds_best.3 * 2), 4usize)
+    } else {
+        let max_sz = cw.min(ch).saturating_sub(8).min(104);
+        let min_sz = ((width.min(height) as usize) / 40).clamp(20, 32).min(max_sz);
+        (coarse_sweep(&igx, &igy, cw, ch, corner, min_sz, max_sz, 112, 24, 4), 3usize)
+    };
 
     if best.0 < 0.20 || best.1 < 16 {
         return None;
     }
 
     // Stage 2: Fine 1px refinement around the winning scale and position.
-    let s_lo = best.1.saturating_sub(3).max(16);
-    let s_hi = (best.1 + 3).min(cw.min(ch).saturating_sub(4));
-    let mut fine = best;
+    let s_lo = best.1.saturating_sub(refine_radius).max(16);
+    let s_hi = (best.1 + refine_radius).min(cw.min(ch).saturating_sub(4));
+    let mut fine = (0.0f32, best.1, best.2, best.3);
     for s_cand in s_lo..=s_hi {
         let tmpl = StarGradTemplate::new(s_cand);
-        let x_lo = best.2.saturating_sub(3).max(1);
-        let x_hi = (best.2 + 3).min(cw.saturating_sub(s_cand + 1));
-        let y_lo = best.3.saturating_sub(3).max(1);
-        let y_hi = (best.3 + 3).min(ch.saturating_sub(s_cand + 1));
+        let x_lo = best.2.saturating_sub(refine_radius).max(1);
+        let x_hi = (best.2 + refine_radius).min(cw.saturating_sub(s_cand + 1));
+        let y_lo = best.3.saturating_sub(refine_radius).max(1);
+        let y_hi = (best.3 + refine_radius).min(ch.saturating_sub(s_cand + 1));
         for y in y_lo..=y_hi {
             for x in x_lo..=x_hi {
                 let sc = grad_ncc_at(&igx, &igy, cw, &tmpl, x, y);

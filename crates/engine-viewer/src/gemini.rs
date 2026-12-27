@@ -177,10 +177,14 @@ pub struct GeminiWatermarkState {
     pub size_px: u32,
     pub margin_x: u32,
     pub margin_y: u32,
+    #[serde(default)]
+    pub custom_rect: Option<EditCropRect>,
     pub strength: u8,
     pub mode: GeminiModeKind,
     #[serde(default)]
     pub show_region: bool,
+    #[serde(default = "default_true")]
+    pub gpu_preview: bool,
     #[serde(skip)]
     pub saved: bool,
     #[serde(skip)]
@@ -220,9 +224,11 @@ impl Default for GeminiWatermarkState {
             size_px: 48,
             margin_x: 32,
             margin_y: 32,
+            custom_rect: None,
             strength: 100,
             mode: GeminiModeKind::Auto,
             show_region: false,
+            gpu_preview: true,
             saved: false,
             preview_baked: false,
         }
@@ -245,6 +251,7 @@ impl GeminiWatermarkState {
             || self.size_px != def.size_px
             || self.margin_x != def.margin_x
             || self.margin_y != def.margin_y
+            || self.custom_rect != def.custom_rect
             || self.strength != def.strength
             || self.mode != def.mode
             || self.show_region != def.show_region
@@ -265,6 +272,7 @@ impl GeminiWatermarkState {
             size_px: self.size_px,
             margin_x: self.margin_x,
             margin_y: self.margin_y,
+            custom_rect: self.custom_rect,
             strength: self.strength,
             mode: self.mode.to_codec(),
         }
@@ -319,9 +327,19 @@ pub fn gemini_table() -> Table {
                         "size_px": { "type": "integer" },
                         "margin_x": { "type": "integer" },
                         "margin_y": { "type": "integer" },
+                        "custom_rect": {
+                            "type": "object",
+                            "properties": {
+                                "x": { "type": "integer" },
+                                "y": { "type": "integer" },
+                                "width": { "type": "integer" },
+                                "height": { "type": "integer" }
+                            }
+                        },
                         "strength": { "type": "integer" },
                         "mode": { "type": "string" },
-                        "show_region": { "type": "boolean" }
+                        "show_region": { "type": "boolean" },
+                        "gpu_preview": { "type": "boolean" }
                     }
                 }),
                 enabled: has_image,
@@ -375,9 +393,11 @@ struct SetGeminiParams {
     size_px: Option<u32>,
     margin_x: Option<u32>,
     margin_y: Option<u32>,
+    custom_rect: Option<EditCropRect>,
     strength: Option<u8>,
     mode: Option<String>,
     show_region: Option<bool>,
+    gpu_preview: Option<bool>,
 }
 
 fn apply_enum_params(st: &mut GeminiWatermarkState, p: &SetGeminiParams) -> Result<()> {
@@ -416,34 +436,58 @@ fn apply_scalar_params(st: &mut GeminiWatermarkState, p: &SetGeminiParams) {
         st.logo_value = v.clamp(128, 255);
     }
     if let Some(v) = p.alpha_scale_pct {
-        st.alpha_scale_pct = v.clamp(50, 150);
+        st.alpha_scale_pct = v.clamp(25, 250);
     }
     if let Some(v) = p.offset_x {
-        st.offset_x = v.clamp(-64, 64);
+        st.offset_x = v.clamp(-256, 256);
     }
     if let Some(v) = p.offset_y {
-        st.offset_y = v.clamp(-64, 64);
+        st.offset_y = v.clamp(-256, 256);
     }
     if let Some(v) = p.passes {
         st.passes = v.clamp(1, 3);
     }
     if let Some(v) = p.auto_region {
         st.auto_region = v;
+        if v {
+            st.custom_rect = None;
+        }
     }
     if let Some(v) = p.size_px {
-        st.size_px = v.clamp(8, 512);
+        st.size_px = v.clamp(8, 2048);
+        if p.custom_rect.is_none() {
+            st.custom_rect = None;
+        }
     }
     if let Some(v) = p.margin_x {
-        st.margin_x = v.min(512);
+        st.margin_x = v.min(4096);
+        if p.custom_rect.is_none() {
+            st.custom_rect = None;
+        }
     }
     if let Some(v) = p.margin_y {
-        st.margin_y = v.min(512);
+        st.margin_y = v.min(4096);
+        if p.custom_rect.is_none() {
+            st.custom_rect = None;
+        }
+    }
+    if p.corner.is_some() && p.custom_rect.is_none() {
+        st.custom_rect = None;
+    }
+    if let Some(rect) = p.custom_rect {
+        let clamped = EditCropRect { x: rect.x, y: rect.y, width: rect.width.max(8), height: rect.height.max(8) };
+        st.custom_rect = Some(clamped);
+        st.auto_region = false;
+        st.size_px = clamped.width.max(clamped.height).clamp(8, 2048);
     }
     if let Some(v) = p.strength {
-        st.strength = v.min(100);
+        st.strength = v.min(200);
     }
     if let Some(v) = p.show_region {
         st.show_region = v;
+    }
+    if let Some(v) = p.gpu_preview {
+        st.gpu_preview = v;
     }
 }
 

@@ -69,8 +69,9 @@ fn alpha_bytes_for(preset: GeminiSizePreset) -> &'static [u8] {
 }
 
 fn effective_alpha_scale(preset: GeminiSizePreset, params: &GeminiWatermarkParams) -> f32 {
-    let user_scale = f32::from(params.alpha_scale_pct.clamp(50, 150)) / 100.0;
-    (preset.default_alpha_scale() * user_scale).clamp(0.05, 2.0)
+    let user_scale = f32::from(params.alpha_scale_pct.clamp(25, 250)) / 100.0;
+    let strength_boost = if params.strength > 100 { f32::from(params.strength.min(200)) / 100.0 } else { 1.0 };
+    (preset.default_alpha_scale() * user_scale * strength_boost).clamp(0.05, 3.0)
 }
 
 fn candidate_rect(width: u32, height: u32, preset: GeminiSizePreset, params: &GeminiWatermarkParams) -> EditCropRect {
@@ -114,14 +115,16 @@ fn select_candidate(width: u32, height: u32, rgba: &[u8], params: &GeminiWaterma
                 GeminiSizePreset::Small
             }
         } else {
+            let resolved = params.size_preset.resolve(width, height);
             return GeminiDetectionReport {
                 detected: false,
                 applied: false,
                 score: 0.0,
-                resolved_size: params.size_preset.resolve(width, height),
+                resolved_size: resolved,
                 rect,
                 template_corr: 0.0,
                 diff_corr: 0.0,
+                estimated_alpha_scale: resolved.default_alpha_scale(),
             };
         };
         return evaluate_candidate(rgba, width, height, rect, preset, params).1;
@@ -165,7 +168,7 @@ fn apply_template_passes(
     let alpha_u8 = alpha_bytes_for(preset);
     let eff_scale = effective_alpha_scale(preset, params);
     let logo_val = f32::from(params.logo_value.clamp(128, 255));
-    let strength = f32::from(params.strength.min(100)) / 100.0;
+    let strength = (f32::from(params.strength.min(200)) / 100.0).min(1.0);
     let passes = params.passes.clamp(1, 3);
     let transparent_bg = roi_has_transparent_bg_watermark(rgba, width, rect, alpha_u8);
 
@@ -265,6 +268,7 @@ fn evaluate_candidate(
         rect,
         template_corr: 0.0,
         diff_corr: 0.0,
+        estimated_alpha_scale: preset.default_alpha_scale(),
     };
     let (expected_dim, _) = preset.metrics();
     let expected_len = (width as usize).saturating_mul(height as usize).saturating_mul(4);
@@ -316,15 +320,21 @@ fn evaluate_candidate(
     let (gx, gy) = central_gradients(&gray, dim);
     let (rgx, rgy) = central_gradients(&rec_gray, dim);
     let (agx, agy) = central_gradients(&alpha_f, dim);
-    let gncc = 0.5 * (pearson_corr(&gx, &agx) + pearson_corr(&gy, &agy));
+    let gncc_raw = 0.5 * (pearson_corr(&gx, &agx) + pearson_corr(&gy, &agy));
+    // Also evaluate with clamped gradients so strong background line-art/grout edges cannot swamp
+    // subtle low-contrast sparkles (e.g. Banana 3 on bright backgrounds).
+    let cgx: Vec<f32> = gx.iter().map(|v| v.clamp(-24.0, 24.0)).collect();
+    let cgy: Vec<f32> = gy.iter().map(|v| v.clamp(-24.0, 24.0)).collect();
+    let gncc_clamped = 0.5 * (pearson_corr(&cgx, &agx) + pearson_corr(&cgy, &agy));
+    let gncc = gncc_raw.max(gncc_clamped);
 
     let amag_max = agx.iter().zip(agy.iter()).map(|(&x, &y)| x.hypot(y)).fold(0.0f32, f32::max);
     let edge_thr = amag_max * 0.25;
     let (mut e_before_sum, mut e_after_sum, mut e_n) = (0.0f32, 0.0f32, 0usize);
     for i in 0..gx.len() {
         if agx[i].hypot(agy[i]) > edge_thr {
-            e_before_sum += gx[i].hypot(gy[i]);
-            e_after_sum += rgx[i].hypot(rgy[i]);
+            e_before_sum += gx[i].clamp(-32.0, 32.0).hypot(gy[i].clamp(-32.0, 32.0));
+            e_after_sum += rgx[i].clamp(-32.0, 32.0).hypot(rgy[i].clamp(-32.0, 32.0));
             e_n += 1;
         }
     }
@@ -350,6 +360,7 @@ fn evaluate_candidate(
             rect,
             template_corr: ncc,
             diff_corr: gncc,
+            estimated_alpha_scale: preset.default_alpha_scale(),
         },
     )
 }

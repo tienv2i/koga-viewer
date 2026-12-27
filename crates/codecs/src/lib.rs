@@ -50,8 +50,8 @@ pub use encode::{
 };
 pub use gemini_dewatermark::{
     GeminiCorner, GeminiDetectionReport, GeminiRemoveMode, GeminiSizePreset, GeminiWatermarkParams, compute_gemini_roi,
-    remove_gemini_watermark_and_encode, remove_gemini_watermark_for_preview, remove_gemini_watermark_rgba,
-    remove_gemini_watermark_with_report,
+    detect_gemini_watermark_report, remove_gemini_watermark_and_encode, remove_gemini_watermark_for_preview,
+    remove_gemini_watermark_rgba, remove_gemini_watermark_with_report,
 };
 pub use icns::decode_icns_from_bytes;
 pub use jp2::{decode_jp2_from_bytes, decode_jp2_overview_from_path, probe_jp2_dimensions};

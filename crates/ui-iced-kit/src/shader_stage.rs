@@ -13,7 +13,7 @@ use photon_image_viewer_engine_ui::PreviewFilter;
 use crate::image_stage::TileQuad;
 
 const MAX_CACHED_SHADER_TEXTURES: usize = 64;
-const UNIFORM_BYTE_LEN: usize = 112; // 28 x f32 (std140-safe 16-byte aligned)
+const UNIFORM_BYTE_LEN: usize = 176; // 44 x f32 (std140-safe 16-byte aligned)
 
 const WGSL_SOURCE: &str = r#"
 struct Uniforms {
@@ -27,6 +27,10 @@ struct Uniforms {
     color_tone: vec4<f32>,
     color_hsv: vec4<f32>,
     color_flags: vec4<f32>,
+    tile_uv_rect: vec4<f32>,
+    gemini_rect: vec4<f32>,
+    gemini_params: vec4<f32>,
+    gemini_size: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -272,6 +276,78 @@ fn apply_color_adjust(c: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(rgb, c.a);
 }
 
+fn sample_gemini_q1(u_val: f32) -> f32 {
+    var prof = array<f32, 49>(
+        1.0000, 0.9875, 0.9365, 0.8704, 0.8125, 0.7636, 0.7189, 0.6801, 0.6417, 0.6070, 0.5744, 0.5432, 0.5162, 0.4884,
+        0.4613, 0.4375, 0.4167, 0.3955, 0.3739, 0.3543, 0.3334, 0.3133, 0.2952, 0.2800, 0.2654, 0.2496, 0.2321, 0.2201,
+        0.2073, 0.1916, 0.1823, 0.1678, 0.1588, 0.1459, 0.1355, 0.1258, 0.1171, 0.1056, 0.1002, 0.0874, 0.0824, 0.0763,
+        0.0660, 0.0616, 0.0564, 0.0471, 0.0428, 0.0288, 0.0000,
+    );
+    let t = clamp(clamp(u_val, 0.0, 1.0) * 48.0 - 0.5, 0.0, 48.0);
+    let i0 = min(u32(floor(t)), 47u);
+    let f = t - f32(i0);
+    return mix(prof[i0], prof[i0 + 1u], f);
+}
+
+fn apply_gemini_dewatermark(c: vec4<f32>, uv: vec2<f32>) -> vec4<f32> {
+    if u.gemini_params.x < 0.5 {
+        return c;
+    }
+    let img_uv = u.tile_uv_rect.xy + uv * u.tile_uv_rect.zw;
+    let rel = (img_uv - u.gemini_rect.xy) / max(u.gemini_rect.zw, vec2<f32>(1e-6, 1e-6));
+    let pad_x = 3.0 / max(u.gemini_size.x, 1.0);
+    let pad_y = 3.0 / max(u.gemini_size.y, 1.0);
+    if rel.x < -pad_x || rel.x > 1.0 + pad_x || rel.y < -pad_y || rel.y > 1.0 + pad_y {
+        return c;
+    }
+    let half_w = max(u.gemini_size.x * 0.5, 1.0);
+    let half_h = max(u.gemini_size.y * 0.5, 1.0);
+    let nx = abs(rel.x * 2.0 - 1.0);
+    let ny = abs(rel.y * 2.0 - 1.0);
+    let dx = (sample_gemini_q1(ny) - nx) * half_w;
+    let dy = (sample_gemini_q1(nx) - ny) * half_h;
+    var sd = 0.0;
+    if dx > 0.0 && dy > 0.0 {
+        sd = (dx * dy) / sqrt(dx * dx + dy * dy + 1e-6);
+    } else {
+        let mx = min(dx, 0.0);
+        let my = min(dy, 0.0);
+        sd = -sqrt(mx * mx + my * my);
+    }
+    let min_dim = min(u.gemini_size.x, u.gemini_size.y);
+    var edge_w = 1.0;
+    if min_dim > 96.0 {
+        edge_w = clamp(min_dim / 56.0, 1.0, 2.6);
+    }
+    let cov = clamp(sd / edge_w + 0.5, 0.0, 1.0);
+    let a = clamp(cov * u.gemini_params.y, 0.0, 0.94);
+    if a < 0.002 {
+        return c;
+    }
+
+    let is_srgb = u.mode_and_srgb.y > 0.5;
+    var rgb = c.rgb;
+    if is_srgb {
+        rgb = vec3<f32>(linear_to_srgb_ch(rgb.r), linear_to_srgb_ch(rgb.g), linear_to_srgb_ch(rgb.b));
+    }
+    let orig_rgb = rgb;
+    let logo_val = u.gemini_params.z;
+    let passes = i32(clamp(round(u.gemini_size.z), 1.0, 3.0));
+    let inv = 1.0 / (1.0 - a);
+    for (var p = 0; p < 3; p = p + 1) {
+        if p >= passes {
+            break;
+        }
+        rgb = clamp((rgb - vec3<f32>(a * logo_val)) * inv, vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    let blend = clamp(u.gemini_params.w, 0.0, 1.0);
+    rgb = mix(orig_rgb, rgb, blend);
+    if is_srgb {
+        rgb = vec3<f32>(srgb_to_linear_ch(rgb.r), srgb_to_linear_ch(rgb.g), srgb_to_linear_ch(rgb.b));
+    }
+    return vec4<f32>(rgb, c.a);
+}
+
 fn sample_nearest(uv: vec2<f32>) -> vec4<f32> {
     let coord = vec2<i32>(floor(uv * u.tex_size));
     return load_clamped(coord);
@@ -292,18 +368,40 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     } else {
         color = sample_nearest(in.uv);
     }
+    color = apply_gemini_dewatermark(color, in.uv);
     return apply_color_adjust(color);
 }
 "#;
+
+/// GPU shader parameters for real-time 60fps Gemini sparkle reverse-alpha preview.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GeminiShaderParams {
+    /// Normalized ROI rectangle `[x, y, width, height]` in full-image UV `[0..1]`.
+    pub uv_rect: [f32; 4],
+    /// ROI pixel dimensions `[width_px, height_px]` for exact anti-aliased edge SDF.
+    pub px_size: [f32; 2],
+    /// Effective peak alpha (`0.0..=0.94`, including preset, opacity scale, and strength boost).
+    pub eff_alpha: f32,
+    /// Normalized logo luminance (`0.5..=1.0`, `logo_value / 255.0`).
+    pub logo_val: f32,
+    /// Linear blend weight (`0.0..=1.0` for `strength <= 100%`, `1.0` for `strength > 100%`).
+    pub blend: f32,
+    /// Number of reverse-alpha passes (`1..=3`).
+    pub passes: u8,
+}
 
 /// Returns `true` if `filter` requires the custom `wgpu` WGSL resampling shader.
 pub const fn uses_shader_filter(filter: PreviewFilter) -> bool {
     matches!(filter, PreviewFilter::SharpBilinear | PreviewFilter::Bicubic | PreviewFilter::Lanczos3)
 }
 
-/// Returns `true` if either `filter` or an active `color_adjust` preview requires the GPU shader stage.
-pub const fn uses_shader_stage(filter: PreviewFilter, color_adjust: Option<[f32; 12]>) -> bool {
-    uses_shader_filter(filter) || color_adjust.is_some()
+/// Returns `true` if `filter`, `color_adjust`, or `gemini_preview` requires the GPU shader stage.
+pub const fn uses_shader_stage(
+    filter: PreviewFilter,
+    color_adjust: Option<[f32; 12]>,
+    gemini_preview: Option<GeminiShaderParams>,
+) -> bool {
+    uses_shader_filter(filter) || color_adjust.is_some() || gemini_preview.is_some()
 }
 
 fn shader_mode_id(filter: PreviewFilter, zoom: f32) -> f32 {
@@ -377,6 +475,7 @@ pub struct ShaderImageStage {
     pub tiles: Vec<TileQuad>,
     pub preview_filter: PreviewFilter,
     pub color_adjust: Option<[f32; 12]>,
+    pub gemini_preview: Option<GeminiShaderParams>,
 }
 
 impl ShaderImageStage {
@@ -391,6 +490,7 @@ struct DrawItem {
     center: [f32; 2],
     size: [f32; 2],
     rad: f32,
+    uv_rect: [f32; 4],
 }
 
 impl DrawItem {
@@ -407,6 +507,7 @@ pub struct FilterStagePrimitive {
     items: Vec<DrawItem>,
     mode: f32,
     color_adjust: PackedColorAdjust,
+    gemini_preview: Option<GeminiShaderParams>,
 }
 
 impl<Message> Program<Message> for ShaderImageStage {
@@ -422,6 +523,7 @@ impl<Message> Program<Message> for ShaderImageStage {
                 center: ov_center,
                 size: [self.draw_w, self.draw_h],
                 rad: self.rad,
+                uv_rect: [0.0, 0.0, 1.0, 1.0],
             });
         }
         for tile in &self.tiles {
@@ -431,6 +533,7 @@ impl<Message> Program<Message> for ShaderImageStage {
                     center: [tile.rel_x + tile.width * 0.5, tile.rel_y + tile.height * 0.5],
                     size: [tile.width, tile.height],
                     rad: self.rad,
+                    uv_rect: tile.uv_rect,
                 });
             }
         }
@@ -438,6 +541,7 @@ impl<Message> Program<Message> for ShaderImageStage {
             items,
             mode: shader_mode_id(self.preview_filter, self.zoom),
             color_adjust: pack_color_adjust_uniform(self.color_adjust),
+            gemini_preview: self.gemini_preview,
         }
     }
 }
@@ -539,10 +643,19 @@ fn pack_uniforms(
     mode: f32,
     is_srgb: bool,
     color_adjust: PackedColorAdjust,
+    gemini: Option<GeminiShaderParams>,
 ) -> [u8; UNIFORM_BYTE_LEN] {
     let (sin, cos) = item.rad.sin_cos();
     let (w, h) = item.rgba_parts().map_or((1, 1), |(_, w, h, _)| (w, h));
-    let floats: [f32; 28] = [
+    let (g_rect, g_params, g_size) = match gemini {
+        Some(g) => (
+            g.uv_rect,
+            [1.0, g.eff_alpha.clamp(0.0, 0.94), g.logo_val.clamp(0.5, 1.0), g.blend.clamp(0.0, 1.0)],
+            [g.px_size[0].max(1.0), g.px_size[1].max(1.0), f32::from(g.passes.clamp(1, 3)), 0.0],
+        ),
+        None => ([0.0; 4], [0.0; 4], [1.0, 1.0, 1.0, 0.0]),
+    };
+    let floats: [f32; 44] = [
         bounds.width,
         bounds.height,
         item.center[0],
@@ -571,6 +684,22 @@ fn pack_uniforms(
         color_adjust.flags[1],
         color_adjust.flags[2],
         color_adjust.flags[3],
+        item.uv_rect[0],
+        item.uv_rect[1],
+        item.uv_rect[2],
+        item.uv_rect[3],
+        g_rect[0],
+        g_rect[1],
+        g_rect[2],
+        g_rect[3],
+        g_params[0],
+        g_params[1],
+        g_params[2],
+        g_params[3],
+        g_size[0],
+        g_size[1],
+        g_size[2],
+        g_size[3],
     ];
     let mut out = [0u8; UNIFORM_BYTE_LEN];
     for (i, &v) in floats.iter().enumerate() {
@@ -689,7 +818,7 @@ impl shader::Primitive for FilterStagePrimitive {
                 continue;
             };
             let is_srgb = pipeline.tex_format.is_srgb();
-            let bytes = pack_uniforms(bounds, item, self.mode, is_srgb, self.color_adjust);
+            let bytes = pack_uniforms(bounds, item, self.mode, is_srgb, self.color_adjust, self.gemini_preview);
             let ubuf = &pipeline.uniform_buffers[idx];
             queue.write_buffer(ubuf, 0, &bytes);
             let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -730,8 +859,20 @@ mod tests {
         assert!(uses_shader_filter(PreviewFilter::SharpBilinear));
         assert!(uses_shader_filter(PreviewFilter::Bicubic));
         assert!(uses_shader_filter(PreviewFilter::Lanczos3));
-        assert!(!uses_shader_stage(PreviewFilter::Auto, None));
-        assert!(uses_shader_stage(PreviewFilter::Auto, Some([0.0; 12])));
+        assert!(!uses_shader_stage(PreviewFilter::Auto, None, None));
+        assert!(uses_shader_stage(PreviewFilter::Auto, Some([0.0; 12]), None));
+        assert!(uses_shader_stage(
+            PreviewFilter::Auto,
+            None,
+            Some(GeminiShaderParams {
+                uv_rect: [0.8, 0.8, 0.1, 0.1],
+                px_size: [96.0, 96.0],
+                eff_alpha: 0.505,
+                logo_val: 1.0,
+                blend: 1.0,
+                passes: 1,
+            }),
+        ));
     }
 
     #[test]

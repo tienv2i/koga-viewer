@@ -1302,6 +1302,11 @@ impl GuiApp {
                 self.quick_edit.sync_into_snapshot(&mut self.snapshot);
                 return Task::none();
             }
+            if self.quick_edit.try_begin_gemini_drag(pos, &self.snapshot, canvas) {
+                self.dragging = false;
+                self.quick_edit.sync_into_snapshot(&mut self.snapshot);
+                return Task::none();
+            }
             if self.ai_tools.try_begin_wm_drag(pos, &self.snapshot, canvas) {
                 self.dragging = false;
                 self.ai_tools.sync_into_snapshot(&mut self.snapshot);
@@ -1319,6 +1324,9 @@ impl GuiApp {
         if let Some(cmd) = self.quick_edit.finish_crop_drag() {
             return self.dispatch_gui("win:1".to_string(), "edit.crop.drag".to_string(), cmd);
         }
+        if let Some(cmd) = self.quick_edit.finish_gemini_drag() {
+            return self.dispatch_gui("win:1".to_string(), "gemini.region.drag".to_string(), cmd);
+        }
         if let Some(cmd) = self.ai_tools.finish_wm_drag() {
             return self.dispatch_gui("win:1".to_string(), "wm.region.drag".to_string(), cmd);
         }
@@ -1334,6 +1342,10 @@ impl GuiApp {
                 if self.quick_edit.update_crop_drag(pos, &self.snapshot, canvas) {
                     self.quick_edit.sync_into_snapshot(&mut self.snapshot);
                 }
+            } else if self.quick_edit.is_gemini_dragging() {
+                if self.quick_edit.update_gemini_drag(pos, &self.snapshot, canvas) {
+                    self.quick_edit.sync_into_snapshot(&mut self.snapshot);
+                }
             } else if self.ai_tools.is_wm_dragging() {
                 if self.ai_tools.update_wm_drag(pos, &self.snapshot, canvas) {
                     self.ai_tools.sync_into_snapshot(&mut self.snapshot);
@@ -1341,7 +1353,11 @@ impl GuiApp {
             } else {
                 self.quick_edit.on_canvas_hover(pos, &self.snapshot, canvas);
                 self.ai_tools.on_canvas_hover(pos, &self.snapshot, canvas);
-                self.snapshot.crop_hover_handle = self.quick_edit.crop_hover_handle.or(self.ai_tools.wm_hover_handle);
+                self.snapshot.crop_hover_handle = self
+                    .quick_edit
+                    .crop_hover_handle
+                    .or(self.quick_edit.gemini_hover_handle)
+                    .or(self.ai_tools.wm_hover_handle);
             }
         }
         Task::none()

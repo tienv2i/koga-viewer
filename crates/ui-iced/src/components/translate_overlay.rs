@@ -76,7 +76,7 @@ pub fn canvas_overlay<'a>(
     }
 
     if let Some(drag_rect) = tr.drag_rect {
-        layers.push(RegionBoxOverlay { rect: drag_rect, accent: tokens.accent }.into());
+        layers.push(RegionBoxOverlay { rect: drag_rect, accent: tokens.accent, show_handles: false }.into());
     }
 
     stack(layers).width(Length::Fill).height(Length::Fill).into()

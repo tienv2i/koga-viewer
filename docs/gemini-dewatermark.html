@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gemini Dewatermark — Cơ chế hoạt động (Photon Image Viewer v1.4.0)</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --surface: #171a21;
+      --surface-alt: #1f2430;
+      --border: #2a3140;
+      --text: #e6eaf2;
+      --muted: #9aa4b8;
+      --accent: #6ea8fe;
+      --accent-soft: rgba(110, 168, 254, 0.14);
+      --ok: #5dd39e;
+      --warn: #f6c177;
+      --code-bg: #12151c;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f8fb;
+        --surface: #ffffff;
+        --surface-alt: #f0f3f8;
+        --border: #d8dee9;
+        --text: #1c222d;
+        --muted: #5a6578;
+        --accent: #2563eb;
+        --accent-soft: rgba(37, 99, 235, 0.10);
+        --ok: #15803d;
+        --warn: #b45309;
+        --code-bg: #eef2f7;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Inter", "Noto Sans", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+    .wrap {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 36px 20px 72px;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 20px;
+      margin-bottom: 28px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--accent-soft);
+      color: var(--accent);
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.02em; }
+    h2 {
+      margin: 32px 0 12px;
+      font-size: 20px;
+      border-left: 3px solid var(--accent);
+      padding-left: 10px;
+    }
+    h3 { margin: 18px 0 8px; font-size: 16px; color: var(--accent); }
+    p { margin: 0 0 12px; }
+    .subtitle { color: var(--muted); font-size: 14px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+      margin: 14px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    code {
+      font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace;
+      font-size: 0.9em;
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.5;
+    }
+    pre code { border: 0; padding: 0; background: transparent; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 12px 0;
+      font-size: 14px;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th {
+      background: var(--surface-alt);
+      font-weight: 600;
+      color: var(--text);
+    }
+    ul, ol { margin: 8px 0 12px; padding-left: 22px; }
+    li { margin: 5px 0; }
+    .flow {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin: 12px 0;
+    }
+    .node {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .arrow { color: var(--accent); font-weight: 700; }
+    .note {
+      border-left: 3px solid var(--ok);
+      background: var(--surface-alt);
+      padding: 12px 14px;
+      border-radius: 0 8px 8px 0;
+      font-size: 14px;
+      margin: 12px 0;
+    }
+    footer {
+      margin-top: 40px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <span class="badge">Photon Image Viewer · v1.4.0 · Architecture Reference</span>
+      <h1>Cơ chế hoạt động của Gemini Dewatermark</h1>
+      <p class="subtitle">
+        Tài liệu kỹ thuật mô tả toàn bộ pipeline phát hiện, khử alpha ngược, inpaint viền, kéo/chỉnh khung tự do và GPU Preview 60fps của công cụ xóa logo Gemini.
+      </p>
+    </header>
+
+    <h2>1. Kiến trúc theo Layer (L1 → L6)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Layer</th>
+          <th>Module / File</th>
+          <th>Vai trò</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><code>L1 codecs</code></td>
+          <td>
+            <code>crates/codecs/src/gemini_dewatermark.rs</code><br />
+            <code>templates.rs</code>, <code>resized.rs</code>, <code>adaptive.rs</code>, <code>inpaint.rs</code>
+          </td>
+          <td>Thuật toán lõi thuần Rust (0% GUI, <code>unsafe_code = "forbid"</code>): phát hiện logo chuẩn &amp; đa tỷ lệ, giải độ mờ tự thích ứng, reverse-alpha blending, harmonic inpaint, cắt góc preview 1:1.</td>
+        </tr>
+        <tr>
+          <td><code>L2 engine-viewer</code></td>
+          <td>
+            <code>crates/engine-viewer/src/gemini.rs</code><br />
+            <code>extra_tools.rs</code>, <code>i18n.rs</code>
+          </td>
+          <td>Lưu trạng thái không phá hủy (undo/redo) <code>GeminiWatermarkState</code>, lệnh <code>viewer.gemini.{setParams,reset,save}</code>, chuỗi dịch En/Vi.</td>
+        </tr>
+        <tr>
+          <td><code>L5 ui-iced-kit</code></td>
+          <td>
+            <code>crates/ui-iced-kit/src/shader_stage.rs</code><br />
+            <code>quick_edit_kit.rs</code>, <code>image_stage.rs</code>
+          </td>
+          <td>Shader WGSL <code>ShaderImageStage</code> cho GPU Preview 60fps trên ảnh gốc + LOD tiles; widget <code>RegionBoxOverlay</code> hỗ trợ 8 tay nắm kéo/resize.</td>
+        </tr>
+        <tr>
+          <td><code>L6 ui-iced</code></td>
+          <td>
+            <code>crates/ui-iced/src/quick_edit_controller.rs</code><br />
+            <code>canvas_view.rs</code>, <code>extra_tools_sidebar.rs</code>, <code>lib.rs</code>
+          </td>
+          <td>Điều khiển kéo thả khung box trên canvas, cache kết quả dò góc 1 lần, đồng bộ uniform 176 byte lên GPU, hiển thị sidebar điều chỉnh tham số.</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>2. Pipeline phát hiện logo (3 tầng)</h2>
+    <div class="flow">
+      <div class="node">1. Template chuẩn (<code>templates.rs</code>)</div>
+      <span class="arrow">→</span>
+      <div class="node">2. Đa tỷ lệ góc ảnh (<code>resized.rs</code>)</div>
+      <span class="arrow">→</span>
+      <div class="node">3. Khung tự do <code>custom_rect</code></div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h3>Tầng 1: Template chuẩn (<code>templates.rs</code>)</h3>
+        <ul>
+          <li>Kiểm tra 3 preset gốc của Google Gemini:
+            <ul>
+              <li><code>Banana3</code>: <code>48×48</code>, lề <code>96 px</code>, độ mờ ~<code>30%</code> (<code>scale = 0.595</code>)</li>
+              <li><code>Small</code>: <code>48×48</code>, lề <code>32 px</code>, độ mờ ~<code>50.5%</code></li>
+              <li><code>Large</code>: <code>96×96</code>, lề <code>64 px</code>, độ mờ ~<code>50.5%</code></li>
+            </ul>
+          </li>
+          <li>Tính điểm từ <code>NCC</code> cường độ, <code>GNCC</code> gradient (lấy <code>max(raw, clamped[-24..24])</code> để đường ron/nét vẽ đậm không lấn át logo mờ trên nền sáng như <code>test.webp</code>) và <code>edge_drop</code>.</li>
+          <li>Hỗ trợ ảnh nền trong suốt (Porter-Duff RGBA reverse-blend).</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Tầng 2: Quét đa tỷ lệ (<code>resized.rs</code>)</h3>
+        <ul>
+          <li>Kích hoạt khi ảnh đã resize/upscale (ví dụ Banana 3 upscale ~2.44× → logo <code>115×115</code> ở lề <code>233 px</code> như <code>03.png</code>).</li>
+          <li>Cửa sổ góc tự co giãn theo kích thước ảnh: <code>(min(w,h) / 4).clamp(240, 460)</code>.</li>
+          <li>Nếu cửa sổ <code>&gt; 260 px</code>: quét thô trên bản downsample 2× (<code>min_sz = 22</code> tương ứng <code>44 px</code> gốc, tránh bắt nhầm lưới/vân nhỏ) rồi tinh chỉnh chính xác từng <code>1 px</code> ở độ phân giải gốc.</li>
+          <li>Dùng hàm <code>detect_gemini_roi_with_limit</code> để tránh lỗi cắt góc 2 lần khi gọi từ preview/detector.</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <h3>Tầng 3: Khung tự do (<code>custom_rect</code>)</h3>
+        <ul>
+          <li>Khi người dùng tắt <code>Auto Region</code> hoặc kéo/resize trực tiếp 8 tay nắm của <code>RegionBoxOverlay</code> trên canvas.</li>
+          <li>Cho phép đặt khung tại bất kỳ tọa độ <code>(x, y)</code> với kích thước <code>width × height</code> độc lập (không ép vuông, không giới hạn góc).</li>
+          <li>Tự bật <code>show_region</code> và khởi tạo đúng tại vị trí logo vừa phát hiện khi chuyển sang chỉnh tay.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h2>3. Thuật toán xóa logo</h2>
+
+    <div class="card">
+      <h3>A. Reverse Alpha Blending chuẩn (<code>templates.rs</code>)</h3>
+      <p>Khôi phục trực tiếp pixel gốc từ công thức hòa trộn thuận <code>px = orig·(1 - α) + logo·α</code>:</p>
+      <pre><code>orig = clamp((px - α * logo_value) / (1.0 - α), 0, 255)
+output = lerp(px, orig, strength_blend)</code></pre>
+      <p>Với <code>strength &gt; 100%</code> (tối đa <code>200%</code>), <code>strength_blend = 1.0</code> và hệ số alpha được khuếch đại thêm <code>strength / 100.0</code> (đồng thời mở rộng <code>alpha_scale_pct</code> trong khoảng <code>25..=250%</code>).</p>
+    </div>
+
+    <div class="card">
+      <h3>B. Adaptive Reverse Alpha (<code>adaptive.rs</code>) — cho logo resize / khung tự do</h3>
+      <ol>
+        <li><strong>Hàm khoảng cách có dấu <code>star_signed_distance_rect</code></strong>: sử dụng bảng biên 49 điểm <code>GEMINI_Q1_PROFILE</code> cho mọi tỷ lệ chữ nhật <code>width × height</code>.</li>
+        <li><strong>Median Boundary-Pair Estimator (<code>solve_optimal_alpha_scale</code>)</strong>:
+          dọc theo pháp tuyến biên ngôi sao, lấy cặp điểm bước hẳn vào trong (<code>+step</code>) và ra ngoài (<code>-step</code>) khỏi dải mép mờ do upscale, tính <code>α = (luma_in - luma_out) / (logo_val - luma_out)</code> rồi lấy <strong>trung vị (median)</strong>. Miễn nhiễm với nét vẽ đậm cắt ngang và mờ biên upscale.
+        </li>
+        <li><strong>Làm mềm biên theo tỷ lệ upscale</strong>: với logo <code>&gt; 96 px</code>, dùng <code>edge_w = clamp(min_dim / 56.0, 1.0, 2.6)</code> để khớp độ mờ biên do phóng to.</li>
+        <li><strong>Khử viền halo cục bộ (<code>inpaint_perimeter_ring</code>)</strong>: giải harmonic SOR <code>140</code> vòng trên dải viền mỏng <code>-ring_out..=ring_in</code> (<code>1.5..4.2 px</code> ngoài, <code>1.0..2.5 px</code> trong), khởi tạo trực tiếp từ pixel đã khử alpha cục bộ (không lấy màu mép xa) và ghi lại với ngưỡng <code>signed &gt;= -6.0</code>.</li>
+      </ol>
+    </div>
+
+    <div class="card">
+      <h3>C. Full Inpaint (<code>inpaint.rs</code>)</h3>
+      <p>Tạo mask ngôi sao giãn nở theo <code>star_signed_distance_rect</code> (độ giãn tăng thêm khi <code>strength &gt; 100%</code>) và giải phương trình Laplace bằng SOR từ viền bao quanh.</p>
+    </div>
+
+    <h2>4. Cơ chế GPU Preview 60fps &amp; Tối ưu hiệu năng</h2>
+    <div class="note">
+      <strong>Nguyên tắc không khựng:</strong> không bao giờ clone buffer ảnh gốc (16–64 MB) hay chạy lại bộ dò đa tỷ lệ trên mỗi tick kéo chuột / thanh trượt.
+    </div>
+    <ul>
+      <li><strong>Phát hiện 1 lần (<code>detect_gemini_watermark_report</code>)</strong>: chỉ cắt vùng góc tối đa <code>460×460</code> (~0.8 MB) và cache kết quả theo khóa <code>(image_generation, corner, size_preset)</code>. Báo cáo trả về cả <code>rect</code> lẫn <code>estimated_alpha_scale</code> đã giải.</li>
+      <li><strong>Shader WGSL <code>apply_gemini_dewatermark</code> (<code>shader_stage.rs</code>)</strong>:
+        <ul>
+          <li>Chạy trực tiếp trên texture ảnh gốc + các LOD tile độ phân giải cao (ánh xạ qua <code>tile_uv_rect</code>), giữ độ nét 1:1 ở mọi mức zoom.</li>
+          <li>Sử dụng đúng bảng <strong>49 điểm <code>GEMINI_Q1_PROFILE</code></strong>, công thức lấy mẫu <code>clamp(u * 48.0 - 0.5, 0.0, 48.0)</code>, và làm mềm biên <code>edge_w</code> khớp với bản lưu CPU.</li>
+          <li>Mỗi thay đổi khi kéo box, kéo 8 tay nắm, hoặc kéo thanh trượt chỉ cập nhật <strong>176 byte uniform</strong> lên GPU ở 60fps+.</li>
+        </ul>
+      </li>
+      <li><strong>Chế độ CPU Preview / Inpaint</strong>: chỉ tính lại buffer CPU khi thả chuột (commit) và dùng <code>remove_gemini_watermark_for_preview</code> cắt patch 1:1 nhỏ quanh <code>custom_rect</code> (với padding <code>24 px</code>) rồi blit vào overview.</li>
+    </ul>
+
+    <h2>5. Bảng tham số điều khiển (<code>viewer.gemini.setParams</code>)</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Tham số</th>
+          <th>Phạm vi / Kiểu</th>
+          <th>Mặc định</th>
+          <th>Ý nghĩa</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><code>enabled</code></td><td><code>bool</code></td><td><code>false</code> (tự bật khi chọn tool)</td><td>Bật/tắt xóa logo Gemini.</td></tr>
+        <tr><td><code>gpu_preview</code></td><td><code>bool</code></td><td><code>true</code></td><td>Bật xem trước thời gian thực bằng WGSL shader trên GPU.</td></tr>
+        <tr><td><code>mode</code></td><td><code>auto</code> | <code>inpaint</code></td><td><code>auto</code></td><td>Khử alpha ngược tự động hoặc phục hồi harmonic inpaint.</td></tr>
+        <tr><td><code>size_preset</code></td><td><code>auto</code> | <code>banana3</code> | <code>small</code> | <code>large</code></td><td><code>auto</code></td><td>Preset kích thước/lề khi <code>auto_region = true</code>.</td></tr>
+        <tr><td><code>strength</code></td><td><code>0..=200%</code></td><td><code>100%</code></td><td>0–100%: trộn dần; 101–200%: khuếch đại lực khử alpha / mask.</td></tr>
+        <tr><td><code>alpha_scale_pct</code></td><td><code>25..=250%</code></td><td><code>100%</code></td><td>Tinh chỉnh tỷ lệ độ mờ logo.</td></tr>
+        <tr><td><code>logo_value</code></td><td><code>128..=255</code></td><td><code>255</code></td><td>Độ sáng màu trắng của logo.</td></tr>
+        <tr><td><code>passes</code></td><td><code>1..=3</code></td><td><code>1</code></td><td>Số lượt chạy reverse-alpha (hữu ích cho logo đóng 2 lớp).</td></tr>
+        <tr><td><code>auto_region</code></td><td><code>bool</code></td><td><code>true</code></td><td>Tự động chọn vùng góc hay dùng khung thủ công.</td></tr>
+        <tr><td><code>show_region</code></td><td><code>bool</code></td><td><code>false</code></td><td>Hiện khung ROI có 8 tay nắm để kéo/resize trực tiếp trên canvas.</td></tr>
+        <tr><td><code>offset_x</code> / <code>offset_y</code></td><td><code>-256..=256 px</code></td><td><code>0</code></td><td>Dịch nhanh vị trí vùng khi ở chế độ tự động.</td></tr>
+        <tr><td><code>custom_rect</code></td><td><code>{ x, y, width, height }</code></td><td><code>None</code></td><td>Khung chữ nhật tự do toàn ảnh (tối thiểu <code>8×8</code>).</td></tr>
+      </tbody>
+    </table>
+
+    <footer>
+      Tài liệu được tạo tự động từ mã nguồn thực tế của <strong>Photon Image Viewer v1.4.0</strong> (<code>crates/codecs/src/gemini_dewatermark*</code>, <code>crates/engine-viewer/src/gemini.rs</code>, <code>crates/ui-iced-kit/src/shader_stage.rs</code>, <code>crates/ui-iced/src/quick_edit_controller.rs</code>).
+    </footer>
+  </div>
+</body>
+</html>

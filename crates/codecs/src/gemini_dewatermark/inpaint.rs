@@ -1,7 +1,7 @@
 //! Star-masked harmonic inpainting for Gemini watermark removal (`L1`).
 
 use super::EditCropRect;
-use super::resized::star_signed_distance;
+use super::resized::star_signed_distance_rect;
 
 pub(super) fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], roi: EditCropRect, strength_pct: u8) {
     let pad = 6u32;
@@ -25,9 +25,9 @@ pub(super) fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], r
         }
     }
 
-    let mask = build_star_inpaint_mask(roi, bx0, by0, pw, ph);
+    let mask = build_star_inpaint_mask(roi, bx0, by0, pw, ph, strength_pct);
     let work = inpaint_harmonic(&patch, &mask, pw, ph);
-    let strength = f32::from(strength_pct.min(100)) / 100.0;
+    let strength = (f32::from(strength_pct.min(200)) / 100.0).min(1.0);
     for ly in 1..(ph - 1) {
         let gy = by0 as usize + ly;
         for lx in 1..(pw - 1) {
@@ -46,17 +46,19 @@ pub(super) fn apply_harmonic_inpaint(width: u32, height: u32, rgba: &mut [u8], r
 }
 
 /// Builds a dilated 4-point Gemini star mask (`0.0..=1.0`) covering anti-aliased & JPEG halo pixels.
-fn build_star_inpaint_mask(roi: EditCropRect, bx0: u32, by0: u32, pw: usize, ph: usize) -> Vec<f32> {
+fn build_star_inpaint_mask(roi: EditCropRect, bx0: u32, by0: u32, pw: usize, ph: usize, strength_pct: u8) -> Vec<f32> {
+    let half_w = (roi.width.max(4) as f32 * 0.5).max(1.0);
+    let half_h = (roi.height.max(4) as f32 * 0.5).max(1.0);
     let sz = roi.width.min(roi.height).max(4) as f32;
-    let half = (sz * 0.5).max(1.0);
     let ox = (roi.x - bx0) as f32;
     let oy = (roi.y - by0) as f32;
-    let dilate = (sz * 0.09).clamp(2.5, 4.0);
+    let boost = if strength_pct > 100 { f32::from(strength_pct.min(200)) / 100.0 } else { 1.0 };
+    let dilate = ((sz * 0.09).clamp(2.5, 4.0) * (1.0 + (boost - 1.0) * 0.6)).min(6.0);
 
     let mut mask = vec![0.0f32; pw * ph];
     for ly in 1..(ph - 1) {
         for lx in 1..(pw - 1) {
-            let sd = star_signed_distance(lx as f32 - ox + 0.5, ly as f32 - oy + 0.5, half);
+            let sd = star_signed_distance_rect(lx as f32 - ox + 0.5, ly as f32 - oy + 0.5, half_w, half_h);
             mask[ly * pw + lx] = (sd + dilate + 0.5).clamp(0.0, 1.0);
         }
     }

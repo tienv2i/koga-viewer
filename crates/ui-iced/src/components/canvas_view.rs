@@ -8,7 +8,7 @@ use photon_image_viewer_ui_iced_kit::image_stage::{ImageStage, MultiPageStage, P
 use photon_image_viewer_ui_iced_kit::kit::{divider, edge_nav_pill, themed_toolbar, thumb_tile_button};
 use photon_image_viewer_ui_iced_kit::quick_edit_kit::{CropOverlay, RegionBoxOverlay};
 use photon_image_viewer_ui_iced_kit::scrollbar::overlay_scrollbar;
-use photon_image_viewer_ui_iced_kit::shader_stage::{ShaderImageStage, uses_shader_stage};
+use photon_image_viewer_ui_iced_kit::shader_stage::{GeminiShaderParams, ShaderImageStage, uses_shader_stage};
 use photon_image_viewer_ui_iced_kit::theme::ThemeTokens;
 use photon_image_viewer_ui_kit::CropDragHandle;
 
@@ -139,8 +139,12 @@ fn render_vertical_scrollbar<'a>(
     Some(container(bar).width(Length::Fill).height(Length::Fill).align_x(Alignment::End).into())
 }
 
-fn stage_element<'a>(stage: ImageStage, color_adjust: Option<[f32; 12]>) -> Element<'a, UiMessage> {
-    if uses_shader_stage(stage.preview_filter, color_adjust) {
+fn stage_element<'a>(
+    stage: ImageStage,
+    color_adjust: Option<[f32; 12]>,
+    gemini_preview: Option<GeminiShaderParams>,
+) -> Element<'a, UiMessage> {
+    if uses_shader_stage(stage.preview_filter, color_adjust, gemini_preview) {
         ShaderImageStage {
             overview: stage.overview,
             draw_w: stage.draw_w,
@@ -151,6 +155,7 @@ fn stage_element<'a>(stage: ImageStage, color_adjust: Option<[f32; 12]>) -> Elem
             tiles: stage.tiles,
             preview_filter: stage.preview_filter,
             color_adjust,
+            gemini_preview,
         }
         .into_element()
     } else {
@@ -197,10 +202,13 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
     let ai_tool_preview = if snap.viewer.extra_tools_open {
         match snap.viewer.extra_tool {
             ExtraToolKind::Denoise => snap.denoise_preview_handle.as_ref(),
-            ExtraToolKind::GeminiLogoRemover => snap.gemini_preview_handle.as_ref(),
+            ExtraToolKind::GeminiLogoRemover if snap.gemini_shader_params.is_none() => {
+                snap.gemini_preview_handle.as_ref()
+            }
             ExtraToolKind::AiBackgroundRemover => snap.bg_preview_handle.as_ref(),
             ExtraToolKind::AiWatermarkRemover => snap.wm_preview_handle.as_ref(),
-            ExtraToolKind::ColorAdjustments
+            ExtraToolKind::GeminiLogoRemover
+            | ExtraToolKind::ColorAdjustments
             | ExtraToolKind::Transform
             | ExtraToolKind::Crop
             | ExtraToolKind::Resize => None,
@@ -224,6 +232,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
                 tiles: Vec::new(),
                 preview_filter: snap.ui.preview_filter,
             },
+            None,
             None,
         );
         return container(stage)
@@ -258,6 +267,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
                 tiles: Vec::new(),
                 preview_filter: snap.ui.preview_filter,
             },
+            None,
             None,
         );
         return container(stage)
@@ -313,6 +323,7 @@ fn render_image_stage<'a>(tokens: ThemeTokens, snap: &'a UiSnapshot, bounds: Siz
             preview_filter: snap.ui.preview_filter,
         },
         snap.color_adjust_shader_params,
+        snap.gemini_shader_params,
     );
 
     container(stage).width(Length::Fill).height(Length::Fill).clip(true).style(move |_| tokens.canvas_style()).into()
@@ -358,7 +369,14 @@ fn collect_visible_tiles(
         if tile_x > bounds.width + 64.0 || tile_y > bounds.height + 64.0 || tile_x + tw < -64.0 || tile_y + th < -64.0 {
             continue;
         }
-        out.push(TileQuad { handle: handle.clone(), rel_x: tile_x, rel_y: tile_y, width: tw, height: th });
+        out.push(TileQuad {
+            handle: handle.clone(),
+            rel_x: tile_x,
+            rel_y: tile_y,
+            width: tw,
+            height: th,
+            uv_rect: [u0, v0, uw, vh],
+        });
     }
 }
 
@@ -439,19 +457,37 @@ fn render_gemini_region_overlay<'a>(
     live_params.size_px = snap.gemini_draft_size;
     live_params.margin_x = snap.gemini_draft_mx;
     live_params.margin_y = snap.gemini_draft_my;
-    let roi = snap
-        .gemini_report
-        .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
-        .map_or_else(
-            || photon_image_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params),
-            |r| r.rect,
-        );
+    let roi = snap.gemini_draft_rect.unwrap_or_else(|| {
+        snap.gemini_report
+            .filter(|r| snap.gemini.enabled && !snap.gemini.preview_baked && (r.applied || r.detected))
+            .map_or_else(
+                || photon_image_viewer_engine::compute_gemini_roi(img.width, img.height, &live_params),
+                |r| {
+                    if snap.gemini.auto_region && (snap.gemini_draft_offset_x != 0 || snap.gemini_draft_offset_y != 0) {
+                        let max_x = img.width.saturating_sub(r.rect.width) as i32;
+                        let max_y = img.height.saturating_sub(r.rect.height) as i32;
+                        photon_image_viewer_engine::clamp_crop_rect(
+                            photon_image_viewer_engine::EditCropRect {
+                                x: (r.rect.x as i32 + snap.gemini_draft_offset_x).clamp(0, max_x) as u32,
+                                y: (r.rect.y as i32 + snap.gemini_draft_offset_y).clamp(0, max_y) as u32,
+                                width: r.rect.width,
+                                height: r.rect.height,
+                            },
+                            img.width,
+                            img.height,
+                        )
+                    } else {
+                        r.rect
+                    }
+                },
+            )
+    });
 
     let rect = Rectangle::new(
         Point::new(img_x + roi.x as f32 * zoom, img_y + roi.y as f32 * zoom),
         Size::new((roi.width as f32 * zoom).max(4.0), (roi.height as f32 * zoom).max(4.0)),
     );
-    Some(RegionBoxOverlay { rect, accent: tokens.accent }.into())
+    Some(RegionBoxOverlay { rect, accent: tokens.accent, show_handles: true }.into())
 }
 
 fn render_watermark_region_overlays<'a>(
@@ -481,8 +517,9 @@ fn render_watermark_region_overlays<'a>(
             Point::new(img_x + reg.x as f32 * zoom, img_y + reg.y as f32 * zoom),
             Size::new((reg.width as f32 * zoom).max(4.0), (reg.height as f32 * zoom).max(4.0)),
         );
-        let color = if snap.watermark.selected_index == Some(idx) { tokens.accent } else { tokens.text_muted };
-        out.push(RegionBoxOverlay { rect, accent: color }.into());
+        let selected = snap.watermark.selected_index == Some(idx);
+        let color = if selected { tokens.accent } else { tokens.text_muted };
+        out.push(RegionBoxOverlay { rect, accent: color, show_handles: selected }.into());
     }
     out
 }

@@ -120,6 +120,7 @@ pub struct TileQuad {
     pub rel_y: f32,
     pub width: f32,
     pub height: f32,
+    pub uv_rect: [f32; 4],
 }
 
 pub struct ImageStage {

@@ -1,8 +1,7 @@
 //! Extra Tools lifecycle: automatic activation on tool open/switch and unsaved-changes prompt (`L2`, zero GUI).
 
 use photon_image_viewer_codecs::{
-    GeminiWatermarkParams, is_lama_model_downloaded, is_onnx_model_downloaded, remove_gemini_watermark_for_preview,
-    remove_gemini_watermark_with_report,
+    GeminiWatermarkParams, detect_gemini_watermark_report, is_lama_model_downloaded, is_onnx_model_downloaded,
 };
 use photon_image_viewer_engine_core::registry::parse_params;
 use photon_image_viewer_engine_core::{CommandInvocation, EngineError, Result, Session};
@@ -134,18 +133,12 @@ pub fn has_unsaved_extra_tool_changes(s: &Session) -> bool {
 }
 
 fn gemini_would_apply(img: &LoadedImage, params: &GeminiWatermarkParams) -> bool {
-    let ov_w = img.overview_width.max(1);
-    let ov_h = img.overview_height.max(1);
-    let res = if let Some(lvl0) = img.pyramid.as_ref().and_then(|pyr| pyr.first()) {
-        remove_gemini_watermark_for_preview(
-            (lvl0.width, lvl0.height, lvl0.rgba8.as_ref()),
-            (ov_w, ov_h, img.rgba8.as_ref().clone()),
-            params,
-        )
+    let (fw, fh, rgba) = if let Some(lvl0) = img.pyramid.as_ref().and_then(|pyr| pyr.first()) {
+        (lvl0.width, lvl0.height, lvl0.rgba8.as_ref().as_slice())
     } else {
-        remove_gemini_watermark_with_report(ov_w, ov_h, img.rgba8.as_ref().clone(), params)
+        (img.overview_width.max(1), img.overview_height.max(1), img.rgba8.as_ref().as_slice())
     };
-    res.is_ok_and(|(_, rep)| rep.applied)
+    detect_gemini_watermark_report(fw, fh, rgba, params).is_ok_and(|rep| rep.applied || rep.detected)
 }
 
 /// If the active Extra Tool has unsaved changes, opens a Save / Don't Save / Cancel confirmation
