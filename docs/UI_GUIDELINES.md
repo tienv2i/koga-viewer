@@ -11,7 +11,7 @@
 - **i18n (`crates/engine-ui/src/i18n.rs`, `crates/engine-viewer/src/i18n.rs`)**: Static embedded catalog (`En`, `Vi`), `0 ms` startup I/O. Every key must have non-empty `En` + `Vi` strings AND every `tr("...")` call in `L5`/`L6` must resolve (never leak raw key strings). Zero hardcoded English strings in dropdowns/tooltips/buttons. Controls must fit `Vi` translations without clipping.
 - **Shared Chrome (`L4`/`L5`)**:
   - `Seamless IDE`: single `1 px` hairline divider between adjacent regions; never stack double borders.
-  - `System Font Scale & CSD`: `ui-kit::desktop` auto-scales Wayland fonts and enables `window_titlebar` (`36 px`, 8-edge resize) on GNOME Wayland only (`PHOTON_IMAGE_VIEWER_CSD`); native SSD elsewhere.
+  - `System Font Scale & CSD`: `ui-kit::desktop` auto-scales Wayland fonts and enables `window_titlebar` (`38 px`, 8-edge resize) on GNOME and KDE Wayland (`PHOTON_IMAGE_VIEWER_CSD`); native SSD elsewhere.
   - `SystemDialogManager` (`L5` `system-dialog`): OS/Portal `Open`/`Save`/`Folder` dialogs; close open menus before locking background.
   - `RPC Screenshot`: `ui.debug.screenshot` (`L1`) + `capture_window_screenshot_task` (`L5`).
 

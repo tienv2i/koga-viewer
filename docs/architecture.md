@@ -10,7 +10,7 @@ All UI styling derives from `DesignTokens` in `engine-ui` and bundles UI fonts (
 Exempt        apps/photon-image-viewer        iced + wgpu viewer entry point (`Photon Image Viewer`)
 L6            crates/ui-iced          Viewer iced+wgpu shell & components built on `ui-iced-kit`
 L5            crates/system-dialog    Shared OS/Portal async Open/Save/Folder file dialog manager & clipboard (`rfd`, `arboard`, 0% GUI toolkit)
-L5            crates/ui-iced-kit      Shared domain-agnostic iced UI-Kit, ThemeTokens, window_titlebar (GNOME Wayland CSD), app_window_icon, pill bar, modal overlay, debug screenshot capture & ImageStage
+L5            crates/ui-iced-kit      Shared domain-agnostic iced UI-Kit, ThemeTokens, window_titlebar (GNOME and KDE Wayland CSD), app_window_icon, pill bar, modal overlay, debug screenshot capture & ImageStage
 L4            crates/ui-kit           Shared pure button, desktop (Wayland font scale & GNOME chrome), dialog tabs, input, pill bar, shortcut & context menu models/metrics (0% GUI)
 L4            crates/automation       HeadlessRunner, JSON-lines RPC, LiveControlServer, RpcClient (0% GUI)
 L3            crates/engine           App profile assembly (`Session::viewer()`, `Session::viewer_desktop()` with `~/.config/photon-image-viewer/settings.json`)

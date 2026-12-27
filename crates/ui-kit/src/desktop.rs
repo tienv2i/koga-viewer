@@ -4,11 +4,8 @@
 //!    (`GDK_DPI_SCALE`, XDG Desktop Portal `org.gnome.desktop.interface text-scaling-factor`,
 //!    or `gsettings`) so Wayland shells scale UI consistently with the OS font scale without
 //!    double-scaling X11 sessions where `winit` already reads `Xft/DPI`.
-//! 2. **GNOME Wayland custom window chrome (`WindowChromeConfig`)**: on GNOME Wayland sessions
-//!    where Mutter refuses `xdg-decoration` SSD (causing `winit` to draw outdated `sctk-adwaita`
-//!    CSD), apps stay on 100% pure Wayland with `decorations: false` and render a shared,
-//!    GNOME-aware `window_titlebar` reading `button-layout` and `action-double-click-titlebar`
-//!    directly from GNOME while scaling natively with `text-scaling-factor`.
+//! 2. **Wayland window chrome**: GNOME and KDE use the shared header with native decorations
+//!    disabled. GNOME additionally provides button layout and double-click preferences.
 
 #[cfg(target_os = "linux")]
 use std::env;
@@ -225,8 +222,7 @@ pub fn is_wayland_env(wayland_display: Option<&str>, wayland_socket: Option<&str
 ///
 /// - `PHOTON_IMAGE_VIEWER_CSD=1/true/yes` forces custom titlebar on any desktop.
 /// - `PHOTON_IMAGE_VIEWER_CSD=0/false/no` keeps native OS/WM decorations everywhere.
-/// - Default: enabled automatically on **GNOME Wayland** (where Mutter omits `xdg-decoration` SSD)
-///   and disabled everywhere else (KDE/Sway/Hyprland Wayland SSD, X11, Windows, macOS).
+/// - Default: request client-side decorations on GNOME and KDE Wayland.
 pub fn should_use_custom_window_chrome(session: DesktopSessionEnv<'_>) -> bool {
     if let Some(raw) = session.csd_override {
         if is_truthy_env(raw) {
@@ -237,7 +233,8 @@ pub fn should_use_custom_window_chrome(session: DesktopSessionEnv<'_>) -> bool {
         }
     }
     is_wayland_env(session.wayland_display, session.wayland_socket)
-        && is_gnome_desktop(session.xdg_current_desktop, session.xdg_session_desktop)
+        && (is_gnome_desktop(session.xdg_current_desktop, session.xdg_session_desktop)
+            || classify_desktop_env(session.xdg_current_desktop, session.xdg_session_desktop) == DesktopEnv::Kde)
 }
 
 fn is_truthy_env(value: &str) -> bool {
@@ -309,8 +306,8 @@ pub fn detect_window_chrome_config() -> WindowChromeConfig {
             wayland_socket: wayland_socket.as_deref(),
             csd_override: csd_override.as_deref(),
         });
-        if !custom_titlebar {
-            return WindowChromeConfig { custom_titlebar: false, ..WindowChromeConfig::default() };
+        if !custom_titlebar || classify_desktop_env(xdg_current.as_deref(), xdg_session.as_deref()) == DesktopEnv::Kde {
+            return WindowChromeConfig { custom_titlebar, ..WindowChromeConfig::default() };
         }
         let buttons = query_portal_button_layout().or_else(query_gsettings_button_layout).unwrap_or_default();
         let double_click = query_gsettings_double_click_action().unwrap_or_default();
@@ -634,7 +631,7 @@ mod tests {
     }
 
     #[test]
-    fn custom_chrome_enables_automatically_only_on_gnome_wayland_unless_overridden() {
+    fn custom_chrome_enables_automatically_on_gnome_wayland_unless_overridden() {
         let gnome_wayland = DesktopSessionEnv {
             xdg_current_desktop: Some("GNOME"),
             xdg_session_desktop: Some("gnome"),
@@ -645,17 +642,28 @@ mod tests {
         assert!(should_use_custom_window_chrome(gnome_wayland));
         assert!(!should_use_custom_window_chrome(DesktopSessionEnv { csd_override: Some("0"), ..gnome_wayland }));
         assert!(!should_use_custom_window_chrome(DesktopSessionEnv { wayland_display: None, ..gnome_wayland }));
-        assert!(!should_use_custom_window_chrome(DesktopSessionEnv {
+    }
+
+    #[test]
+    fn kde_wayland_requests_client_decorations_unless_disabled() {
+        let kde = DesktopSessionEnv {
             xdg_current_desktop: Some("KDE"),
-            xdg_session_desktop: Some("plasma"),
-            ..gnome_wayland
-        }));
+            xdg_session_desktop: None,
+            wayland_display: Some("wayland-1"),
+            wayland_socket: None,
+            csd_override: None,
+        };
+        assert!(should_use_custom_window_chrome(kde));
         assert!(should_use_custom_window_chrome(DesktopSessionEnv {
-            xdg_current_desktop: Some("KDE"),
+            xdg_current_desktop: None,
             xdg_session_desktop: Some("plasma"),
-            csd_override: Some("1"),
-            ..gnome_wayland
+            ..kde
         }));
+        assert!(!should_use_custom_window_chrome(DesktopSessionEnv { csd_override: Some("0"), ..kde }));
+        assert!(!should_use_custom_window_chrome(DesktopSessionEnv { wayland_display: None, ..kde }));
+        let sway = DesktopSessionEnv { xdg_current_desktop: Some("sway"), ..kde };
+        assert!(!should_use_custom_window_chrome(sway));
+        assert!(should_use_custom_window_chrome(DesktopSessionEnv { csd_override: Some("1"), ..sway }));
     }
 
     #[test]
