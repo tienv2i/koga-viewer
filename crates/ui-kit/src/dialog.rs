@@ -308,7 +308,15 @@ mod tests {
                     ("debug", "Debug", false),
                 ]
             );
-            assert_eq!(model.fields.len(), 6);
+            assert_eq!(model.fields.len(), 7);
+            assert!(
+                model.fields.iter().any(|f| {
+                    f.key == "external_editor"
+                        && f.label == "Phần mềm chỉnh sửa"
+                        && matches!(f.kind, DialogFieldKind::OpenPath)
+                }),
+                "external_editor OpenPath field should be localized in General tab"
+            );
             assert!(
                 model.fields.iter().filter(|f| f.key == "auto_hide_toolbar").all(DialogFieldModel::is_inline_row),
                 "toggle fields should sit inline with label"

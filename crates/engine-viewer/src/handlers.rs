@@ -359,6 +359,32 @@ fn file_and_dialog_specs() -> Vec<CommandSpec> {
             undoable: false,
         },
         CommandSpec {
+            id: "viewer.openWith",
+            label: "Open With",
+            summary: "Open the active image with another application via the OS Open With chooser",
+            params_schema: json!({ "type": "object" }),
+            enabled: has_image,
+            run: crate::external::cmd_open_with,
+            journal: false,
+            undoable: false,
+        },
+        CommandSpec {
+            id: "viewer.editWithEditor",
+            label: "Edit with Editor",
+            summary: "Open the active image in the external editor configured in Settings",
+            params_schema: json!({
+                "type": "object",
+                "properties": {
+                    "editor": { "type": "string" },
+                    "dry_run": { "type": "boolean" }
+                }
+            }),
+            enabled: has_image,
+            run: crate::external::cmd_edit_with_editor,
+            journal: false,
+            undoable: false,
+        },
+        CommandSpec {
             id: "viewer.inspect",
             label: "Inspect Viewer",
             summary: "Inspect active image metadata, MIME type, zoom, pan, and rotation",

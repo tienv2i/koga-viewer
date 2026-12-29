@@ -33,8 +33,8 @@ use photon_image_viewer_engine::{
     remove_gemini_watermark_rgba, remove_watermarks_rgba, resolve_startup_path,
 };
 use photon_image_viewer_system_dialog::{
-    SystemClipboard, SystemDialogKind, SystemDialogManager, SystemDialogSpec, run_open_file_async, run_save_file_async,
-    sanitize_straight_rgba8,
+    SystemClipboard, SystemDialogKind, SystemDialogManager, SystemDialogSpec, run_open_file_async, run_open_with_async,
+    run_save_file_async, sanitize_straight_rgba8,
 };
 use photon_image_viewer_ui_iced_kit::{
     ADWAITA_SANS_REGULAR, DebugScreenshotOutcome, KitEvent, NOTO_SERIF_REGULAR, WindowChromeConfig,
@@ -160,6 +160,7 @@ struct GuiApp {
     tile_lru: VecDeque<TileKey>,
     rpc_tx: Option<iced::futures::channel::mpsc::Sender<u64>>,
     last_open_request_seq: u64,
+    last_open_with_request_seq: u64,
     last_fullscreen: bool,
     dragging: bool,
     drag_cursor: Option<Point>,
@@ -186,6 +187,7 @@ struct GuiApp {
     system_dialogs: SystemDialogManager,
     system_clipboard: SystemClipboard,
     pending_save_field: Option<(u64, String)>,
+    pending_open_field: Option<(u64, String)>,
     context_menu: Option<Point>,
     app_menu_open: bool,
     top_bar_hovered: bool,
@@ -226,6 +228,7 @@ impl GuiApp {
         }
 
         let last_open_request_seq = snapshot.viewer.open_request_seq;
+        let last_open_with_request_seq = snapshot.viewer.open_with_request_seq;
         let last_fullscreen = snapshot.viewer.fullscreen;
         let last_dialog_id = snapshot.ui.dialogs.last().map(|d| d.id);
         let last_thumb_epoch = snapshot.viewer.playlist_epoch;
@@ -264,6 +267,7 @@ impl GuiApp {
             tile_lru: VecDeque::new(),
             rpc_tx: None,
             last_open_request_seq,
+            last_open_with_request_seq,
             last_fullscreen,
             dragging: false,
             drag_cursor: None,
@@ -290,6 +294,7 @@ impl GuiApp {
             system_dialogs: SystemDialogManager::new(),
             system_clipboard: SystemClipboard::new(),
             pending_save_field: None,
+            pending_open_field: None,
             context_menu: None,
             app_menu_open: false,
             top_bar_hovered: false,
@@ -582,6 +587,14 @@ impl GuiApp {
                 )
             }
             UiMessage::FilePicked(res) => self.handle_file_picked(res),
+            UiMessage::OpenWithDone(res) => {
+                if let Err(err) = res {
+                    let msg = self.snapshot.ui.tr("viewer.open_with.failed").replace("{error}", &err);
+                    let cmd = CommandInvocation::new("ui.notice.push", json!({ "message": msg }));
+                    return self.dispatch_gui("win:1".to_string(), "open_with".to_string(), cmd);
+                }
+                Task::none()
+            }
             UiMessage::SlideshowTick => {
                 let cmd = CommandInvocation::new("viewer.slideshow.tick", json!({}));
                 self.dispatch_gui("win:1".to_string(), "slideshow".to_string(), cmd)
@@ -1429,6 +1442,20 @@ impl GuiApp {
                 Task::none()
             }
             SystemDialogKind::OpenFile | SystemDialogKind::PickFolder => {
+                if let Some((dialog_id, field)) = self.pending_open_field.take() {
+                    if let Some(path) = res.path {
+                        let cmd = CommandInvocation::new(
+                            "ui.dialog.setField",
+                            json!({ "dialog_id": dialog_id, "field": field, "value": path.to_string_lossy() }),
+                        );
+                        return self.dispatch_gui(
+                            "win:1".to_string(),
+                            format!("dialog:{dialog_id}.browse.{field}"),
+                            cmd,
+                        );
+                    }
+                    return Task::none();
+                }
                 if let Some(path) = res.path {
                     let cmd = CommandInvocation::new("viewer.openFile", json!({ "path": path }));
                     return self.dispatch_gui("win:1".to_string(), "file_picker".to_string(), cmd);
@@ -1962,6 +1989,13 @@ impl GuiApp {
                 ));
             }
         }
+        if self.snapshot.viewer.open_with_request_seq != self.last_open_with_request_seq {
+            self.last_open_with_request_seq = self.snapshot.viewer.open_with_request_seq;
+            self.dismiss_menus();
+            if let Some(img) = &self.snapshot.viewer.image {
+                tasks.push(Task::perform(run_open_with_async(img.path.clone()), UiMessage::OpenWithDone));
+            }
+        }
         if self.snapshot.viewer.fullscreen != self.last_fullscreen {
             self.last_fullscreen = self.snapshot.viewer.fullscreen;
             let mode = if self.last_fullscreen { window::Mode::Fullscreen } else { window::Mode::Windowed };
@@ -2030,6 +2064,15 @@ impl GuiApp {
                     let fmt = self.snapshot.dialog_field_text(dialog_id, "format").to_string();
                     let spec = SystemDialogSpec::viewer_export(&current_path, &fmt);
                     return Task::perform(run_save_file_async(id, spec), UiMessage::FilePicked);
+                }
+                Task::none()
+            }
+            KitEvent::DialogBrowseOpenPath { dialog_id, field, current_path, .. } => {
+                if let Some(id) = self.system_dialogs.begin(SystemDialogKind::OpenFile) {
+                    self.pending_open_field = Some((dialog_id, field));
+                    let title = self.snapshot.ui.tr("ui.settings.external_editor.browse_title");
+                    let spec = SystemDialogSpec::external_editor_picker(&current_path, title);
+                    return Task::perform(run_open_file_async(id, spec), UiMessage::FilePicked);
                 }
                 Task::none()
             }

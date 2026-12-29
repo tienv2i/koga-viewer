@@ -684,6 +684,7 @@ pub enum UiMessage {
     GlobalPointerReleased,
     DismissNotices { window_id: u64 },
     FilePicked(SystemDialogResult),
+    OpenWithDone(Result<(), String>),
     SlideshowTick,
     RpcWakeReady(mpsc::Sender<u64>),
     EngineUpdated(u64),

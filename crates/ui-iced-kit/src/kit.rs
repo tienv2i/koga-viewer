@@ -269,7 +269,8 @@ pub fn dialog_field_row<'a>(
             }
             stepper.width(120.0).into()
         }
-        DialogFieldKind::SavePath => {
+        DialogFieldKind::SavePath | DialogFieldKind::OpenPath => {
+            let is_open = matches!(field.kind, DialogFieldKind::OpenPath);
             let placeholder = if field.label.trim().is_empty() { fld.clone() } else { field.label.clone() };
             let current_path = field.text_value.clone();
             let mut ti = text_input(&placeholder, &field.text_value)
@@ -286,12 +287,17 @@ pub fn dialog_field_row<'a>(
                     value: Value::String(next),
                 });
             }
+            let browse_event = if is_open {
+                KitEvent::DialogBrowseOpenPath { window_id, dialog_id, field: fld, current_path }
+            } else {
+                KitEvent::DialogBrowseSavePath { window_id, dialog_id, field: fld, current_path }
+            };
             let browse_btn = icon_button_enabled(
                 tokens,
                 IconId::FolderOpen,
                 ButtonVariant::Secondary,
                 !field.disabled,
-                KitEvent::DialogBrowseSavePath { window_id, dialog_id, field: fld, current_path },
+                browse_event,
             );
             row![ti, browse_btn].spacing(6).align_y(Alignment::Center).into()
         }

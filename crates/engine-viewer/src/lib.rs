@@ -7,6 +7,7 @@ pub mod color_adjust;
 mod controls;
 pub mod denoise;
 mod export;
+pub mod external;
 pub mod extra_tools;
 pub mod gemini;
 mod handlers;

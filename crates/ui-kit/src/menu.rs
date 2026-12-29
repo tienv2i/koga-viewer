@@ -31,6 +31,8 @@ pub fn build_canvas_context_menu(ui: &UiState, has_image: bool, has_playlist_nav
     let _locale: Locale = ui.locale;
     vec![
         item("ctx-open", tr("viewer.ctx.open"), "Ctrl+O", "viewer.openRequest", true),
+        item("ctx-open-with", tr("viewer.ctx.open_with"), "", "viewer.openWith", has_image),
+        item("ctx-edit-with-editor", tr("viewer.ctx.edit_with_editor"), "", "viewer.editWithEditor", has_image),
         item("ctx-export", tr("viewer.ctx.export"), "Ctrl+Shift+E", "viewer.export", has_image),
         item("ctx-print", tr("viewer.ctx.print"), "Ctrl+P", "viewer.print", has_image),
         ContextMenuEntry::Separator,
@@ -137,6 +139,36 @@ mod tests {
             entries_loaded
                 .iter()
                 .any(|e| matches!(e, ContextMenuEntry::Item { command_id: "viewer.export", enabled: true, .. }))
+        );
+    }
+
+    #[test]
+    fn canvas_context_menu_includes_open_with_and_edit_with_editor_gated_by_image() {
+        let ui = UiState::default();
+        let empty = build_canvas_context_menu(&ui, false, false);
+        assert!(
+            empty
+                .iter()
+                .any(|e| matches!(e, ContextMenuEntry::Item { command_id: "viewer.openWith", enabled: false, .. }))
+        );
+        assert!(
+            empty.iter().any(|e| matches!(
+                e,
+                ContextMenuEntry::Item { command_id: "viewer.editWithEditor", enabled: false, .. }
+            ))
+        );
+
+        let loaded = build_canvas_context_menu(&ui, true, false);
+        assert!(
+            loaded
+                .iter()
+                .any(|e| matches!(e, ContextMenuEntry::Item { command_id: "viewer.openWith", enabled: true, .. }))
+        );
+        assert!(
+            loaded.iter().any(|e| matches!(
+                e,
+                ContextMenuEntry::Item { command_id: "viewer.editWithEditor", enabled: true, .. }
+            ))
         );
     }
 }

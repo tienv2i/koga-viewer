@@ -290,6 +290,7 @@ pub enum DialogFieldKind {
     #[default]
     Text,
     SavePath,
+    OpenPath,
     Toggle,
     Select {
         options: Vec<String>,

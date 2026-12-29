@@ -82,6 +82,7 @@ pub enum KitEvent {
     DialogButtonPressed { window_id: u64, dialog_id: u64, button_id: String },
     DialogFieldChanged { window_id: u64, dialog_id: u64, field: String, value: Value },
     DialogBrowseSavePath { window_id: u64, dialog_id: u64, field: String, current_path: String },
+    DialogBrowseOpenPath { window_id: u64, dialog_id: u64, field: String, current_path: String },
     DialogLivePreviewToggled { window_id: u64, dialog_id: u64, enabled: bool },
     DialogDragStart,
     DialogResizeStart,

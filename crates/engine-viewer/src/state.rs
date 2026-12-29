@@ -141,6 +141,7 @@ pub struct ViewerState {
     pub extra_tool: ExtraToolKind,
     pub just_saved_tool: Option<ExtraToolKind>,
     pub open_request_seq: u64,
+    pub open_with_request_seq: u64,
     pub last_canvas_size: [f32; 2],
     next_generation: u64,
 }
@@ -172,6 +173,7 @@ impl Default for ViewerState {
             extra_tool: ExtraToolKind::Transform,
             just_saved_tool: None,
             open_request_seq: 0,
+            open_with_request_seq: 0,
             last_canvas_size: [1080.0, 620.0],
             next_generation: 1,
         }

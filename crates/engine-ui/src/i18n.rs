@@ -169,6 +169,8 @@ const CORE_TRANSLATIONS: &[(&str, &str, &str)] = &[
     ("ui.settings.auto_hide_toolbar", "Auto-hide Toolbars", "Tự ẩn thanh công cụ"),
     ("ui.settings.show_viewer_controls", "Show Viewer Controls (Edge Nav)", "Hiện nút điều hướng cạnh"),
     ("ui.settings.show_status_bar", "Show Status Bar", "Hiện thanh trạng thái"),
+    ("ui.settings.external_editor", "External Editor", "Phần mềm chỉnh sửa"),
+    ("ui.settings.external_editor.browse_title", "Select External Editor", "Chọn phần mềm chỉnh sửa"),
     ("ui.settings.anti_aliasing", "Anti-Aliasing", "Khử răng cưa"),
     ("ui.settings.preview_filter", "Preview & Zoom Filter", "Bộ lọc xem & thu phóng"),
     ("ui.settings.preview_filter.auto", "Auto", "Tự động"),

@@ -198,6 +198,8 @@ pub struct AppSettings {
     pub ocr_target_lang: String,
     #[serde(default = "default_ai_auto_unload_secs")]
     pub ai_auto_unload_secs: u32,
+    #[serde(default)]
+    pub external_editor: String,
 }
 
 impl AppSettings {
@@ -224,6 +226,7 @@ impl Default for AppSettings {
             ocr_source_lang: default_ocr_source_lang(),
             ocr_target_lang: default_ocr_target_lang(),
             ai_auto_unload_secs: default_ai_auto_unload_secs(),
+            external_editor: String::new(),
         }
     }
 }
@@ -360,7 +363,8 @@ pub fn settings_table() -> Table {
                         "show_viewer_controls": { "type": "boolean" },
                         "show_status_bar": { "type": "boolean" },
                         "anti_aliasing": { "type": "boolean" },
-                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest", "sharp_bilinear", "bicubic", "lanczos3"] }
+                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest", "sharp_bilinear", "bicubic", "lanczos3"] },
+                        "external_editor": { "type": "string" }
                     }
                 }),
                 enabled: always_enabled,
@@ -385,7 +389,8 @@ pub fn settings_table() -> Table {
                         "show_viewer_controls": { "type": "boolean" },
                         "show_status_bar": { "type": "boolean" },
                         "anti_aliasing": { "type": "boolean" },
-                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest", "sharp_bilinear", "bicubic", "lanczos3"] }
+                        "preview_filter": { "type": "string", "enum": ["auto", "bilinear", "nearest", "sharp_bilinear", "bicubic", "lanczos3"] },
+                        "external_editor": { "type": "string" }
                     }
                 }),
                 enabled: always_enabled,
@@ -700,21 +705,31 @@ fn build_settings_dialog_schema(
             kind: DialogFieldKind::Toggle,
             disabled: false,
         },
+        DialogFieldSpec {
+            key: "external_editor".to_string(),
+            label: "External Editor".to_string(),
+            label_key: Some("ui.settings.external_editor".to_string()),
+            kind: DialogFieldKind::OpenPath,
+            disabled: false,
+        },
     ]);
     general_keys.extend([
         "preview_filter".to_string(),
         "auto_hide_toolbar".to_string(),
         "show_viewer_controls".to_string(),
         "show_status_bar".to_string(),
+        "external_editor".to_string(),
     ]);
     fields.insert("preview_filter".to_string(), json!(settings.effective_preview_filter().as_str()));
     fields.insert("auto_hide_toolbar".to_string(), json!(settings.auto_hide_toolbar));
     fields.insert("show_viewer_controls".to_string(), json!(settings.show_viewer_controls));
     fields.insert("show_status_bar".to_string(), json!(settings.show_status_bar));
+    fields.insert("external_editor".to_string(), json!(settings.external_editor));
     reset_fields.insert("preview_filter".to_string(), json!(defaults.effective_preview_filter().as_str()));
     reset_fields.insert("auto_hide_toolbar".to_string(), json!(defaults.auto_hide_toolbar));
     reset_fields.insert("show_viewer_controls".to_string(), json!(defaults.show_viewer_controls));
     reset_fields.insert("show_status_bar".to_string(), json!(defaults.show_status_bar));
+    reset_fields.insert("external_editor".to_string(), json!(defaults.external_editor));
 
     let (ocr_specs, ocr_keys) = ocr_field_specs(settings, defaults, &mut fields, &mut reset_fields);
     field_specs.extend(ocr_specs);
@@ -856,6 +871,7 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         ocr_source_lang: Option<String>,
         ocr_target_lang: Option<String>,
         ai_auto_unload_secs: Option<f64>,
+        external_editor: Option<String>,
     }
     let p: P = parse_params("settings.apply", params)?;
 
@@ -939,6 +955,9 @@ fn cmd_settings_apply(s: &mut Session, params: &Value) -> Result<Value> {
         }
         if let Some(secs) = p.ai_auto_unload_secs {
             slot.settings.ai_auto_unload_secs = secs.round().clamp(0.0, 600.0) as u32;
+        }
+        if let Some(editor) = p.external_editor {
+            slot.settings.external_editor = editor.trim().to_string();
         }
     }
     persist_if_attached(s)?;
@@ -1090,6 +1109,7 @@ mod tests {
             ocr_source_lang: "jpn_vert".to_string(),
             ocr_target_lang: "vi".to_string(),
             ai_auto_unload_secs: 180,
+            external_editor: "/usr/bin/gimp".to_string(),
         };
         cfg.save_to(&path)?;
         let loaded = AppSettings::load_from(&path);

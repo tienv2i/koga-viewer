@@ -141,6 +141,40 @@ impl SystemDialogSpec {
         self.initial_directory = Some(dir);
         self
     }
+
+    /// File chooser preset for picking an external editor executable/application.
+    pub fn external_editor_picker(current_path: &str, title: String) -> Self {
+        let trimmed = current_path.trim();
+        let initial_directory = if !trimmed.is_empty() {
+            let p = std::path::Path::new(trimmed);
+            if p.is_dir() {
+                Some(p.to_path_buf())
+            } else {
+                p.parent().filter(|d| !d.as_os_str().is_empty() && d.is_dir()).map(std::path::Path::to_path_buf)
+            }
+        } else {
+            default_applications_dir()
+        };
+        Self { title: Some(title), default_file_name: None, initial_directory, filters: Vec::new() }
+    }
+}
+
+fn default_applications_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        let p = PathBuf::from("/Applications");
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let p = PathBuf::from("/usr/bin");
+        if p.is_dir() {
+            return Some(p);
+        }
+    }
+    None
 }
 
 /// Tracks active native OS dialogs cleanly so shells close transient menus, lock background UI,
@@ -242,6 +276,107 @@ pub async fn run_save_file_async(id: u64, spec: SystemDialogSpec) -> SystemDialo
 pub async fn run_pick_folder_async(id: u64, spec: SystemDialogSpec) -> SystemDialogResult {
     let handle = configure_async_dialog(&spec).pick_folder().await;
     SystemDialogResult { id, kind: SystemDialogKind::PickFolder, path: handle.map(|h| h.path().to_path_buf()) }
+}
+
+/// Launches the OS native "Open With" application chooser for `path`.
+///
+/// On Linux this prefers the XDG Desktop Portal `org.freedesktop.portal.OpenURI.OpenFile` with
+/// `ask: true` (opening the desktop's native app chooser), falling back to `kopenwithdialog` or
+/// `xdg-open` if the portal is unavailable.
+pub async fn run_open_with_async(path: PathBuf) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        if open_with_via_xdg_portal_async(&path).await.is_ok() {
+            return Ok(());
+        }
+        let path_clone = path.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(open_with_via_linux_cli_fallback(&path_clone));
+        });
+        loop {
+            match rx.try_recv() {
+                Ok(res) => return res,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    return Err("open-with worker terminated unexpectedly".to_string());
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    futures_lite::future::yield_now().await;
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("rundll32.exe")
+            .arg("shell32.dll,OpenAs_RunDLL")
+            .arg(&path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+    {
+        let _ = path;
+        Err("Open With is not supported on this platform".to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn open_with_via_xdg_portal_async(path: &std::path::Path) -> Result<(), String> {
+    use std::collections::HashMap;
+    use std::fs::File;
+
+    use zbus::zvariant::{Fd, OwnedObjectPath, Value};
+
+    let file = File::open(path).map_err(|e| e.to_string())?;
+    let conn = zbus::Connection::session().await.map_err(|e| e.to_string())?;
+    let proxy = zbus::Proxy::new(
+        &conn,
+        "org.freedesktop.portal.Desktop",
+        "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.OpenURI",
+    )
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut options: HashMap<&str, Value<'_>> = HashMap::new();
+    options.insert("ask", Value::from(true));
+    let _req_path: OwnedObjectPath =
+        proxy.call("OpenFile", &("", Fd::from(&file), options)).await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn open_with_via_linux_cli_fallback(path: &std::path::Path) -> Result<(), String> {
+    for bin in ["kopenwithdialog", "xdg-open"] {
+        if std::process::Command::new(bin)
+            .arg(path)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .is_ok()
+        {
+            return Ok(());
+        }
+    }
+    Err("no Open With handler available (XDG Desktop Portal / xdg-open)".to_string())
 }
 
 /// Synchronous file open dialog helper for immediate-mode shells (`ui-egui`).
